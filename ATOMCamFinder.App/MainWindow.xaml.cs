@@ -74,6 +74,7 @@ public partial class MainWindow : System.Windows.Window
         _stacker.OutputReady += OnStackOutput;
 
         InitFinder();
+        InitSky();
 
         _loading = false;
         ApplyStretch();
@@ -112,6 +113,7 @@ public partial class MainWindow : System.Windows.Window
         _source.FrameReceived += OnFrameReceived;
         _source.StatusChanged += (_, msg) => _status = msg;
         _source.Start();
+        ApplySolveEnabled();
 
         ConnectButton.Content = "切断";
         UrlBox.IsEnabled = false;
@@ -138,6 +140,8 @@ public partial class MainWindow : System.Windows.Window
         {
         }
         src.Dispose();
+
+        StopSky();
 
         // 切断したら画面を消す（古い映像を今の空と見間違えないように）。
         _stacker.Reset();
@@ -220,6 +224,7 @@ public partial class MainWindow : System.Windows.Window
         var zoom = zoomStack ? _stackBitmap : main;
         if (!ReferenceEquals(ZoomBrush.ImageSource, zoom)) ZoomBrush.ImageSource = zoom;
         UpdateStarMarker();
+        UpdateSky();
 
         UpdateStats();
     }
@@ -245,7 +250,9 @@ public partial class MainWindow : System.Windows.Window
         _shownCount = 0;
         _statsWatch.Restart();
 
-        StatusText.Text = _starInfo.Length > 0 ? $"{_status}    {_starInfo}" : _status;
+        StatusText.Text = string.Join("    ", new[] { _status, _starInfo }.Where(t => t.Length > 0));
+        SkyText.Text = _skyInfo;
+        SkyText.ToolTip = _skyInfo.Length > 0 ? _skyInfo : null;
         if (_source == null)
         {
             StatsText.Text = "";
@@ -356,6 +363,7 @@ public partial class MainWindow : System.Windows.Window
         FlipTransform.ScaleY = _settings.FlipVertical ? -1 : 1;
         ZoomFlipTransform.ScaleX = FlipTransform.ScaleX;
         ZoomFlipTransform.ScaleY = FlipTransform.ScaleY;
+        BuildSkyLabels();
     }
 
     // ---- 終了 ----
@@ -372,6 +380,7 @@ public partial class MainWindow : System.Windows.Window
             Hide();
             src.Dispose();
         }
+        _solver.Dispose();
         _stacker.Dispose();
 
         _settings.AutoConnect = AutoConnectCheck.IsChecked == true;

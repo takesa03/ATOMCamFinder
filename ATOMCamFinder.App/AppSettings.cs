@@ -34,6 +34,14 @@ public sealed class AppSettings
     public double ZoomFactor { get; set; } = 4;
     public bool ZoomUsesStack { get; set; } = true;
 
+    // 位置の特定（ASTAP）
+    public bool SolveEnabled { get; set; } = true;
+    public double SolveIntervalSeconds { get; set; } = 20;
+    public bool ShowLabels { get; set; } = true;
+    public string AstapPath { get; set; } = ATOMCamFinder.Core.Astrometry.AstapSolver.DefaultPath;
+    /// <summary>位置の特定で ATOM Cam の画素スケールを実測値に置き換える。</summary>
+    public bool UseMeasuredScale { get; set; } = true;
+
     public double BlackLevel { get; set; } = 0;
     public double WhiteLevel { get; set; } = 255;
     public double Gamma { get; set; } = 1.0;

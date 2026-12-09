@@ -40,6 +40,17 @@
         </WrapPanel>
 
         <!-- 表示の調整 -->
+        <!-- 位置の特定（ASTAP）：最下段 -->
+        <DockPanel DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" LastChildFill="True">
+            <CheckBox x:Name="SolveCheck" Content="位置を特定" Checked="Solve_Changed" Unchecked="Solve_Changed" Margin="8,4,0,4"
+                      ToolTip="一定の間隔で平均画像を ASTAP で解き、向いている方向と天体名を求める（動かしている間は待つ）" />
+            <Button Content="今すぐ" Click="SolveNow_Click" Margin="6,4,0,4" />
+            <CheckBox x:Name="LabelsCheck" Content="天体名" Checked="Labels_Changed" Unchecked="Labels_Changed" Margin="10,4,0,4" />
+            <Button Content="ASTAP…" Click="AstapPath_Click" Margin="6,4,0,4" ToolTip="astap_cli.exe の場所を選ぶ" />
+            <Rectangle Width="1" Fill="{StaticResource BorderBrush}" Margin="8,6" />
+            <TextBlock x:Name="SkyText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+        </DockPanel>
+
         <WrapPanel DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" Margin="0">
             <CheckBox x:Name="StackCheck" Content="平均を表示" Checked="Stack_Changed" Unchecked="Stack_Changed" Margin="8,4,0,4"
                       ToolTip="直近の数秒のフレームを平均してノイズを減らした画像を表示する（平均はバックグラウンドで作る）" />
@@ -93,6 +104,11 @@
                     </Grid.RenderTransform>
                     <Image x:Name="PreviewImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear" />
                     <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" />
+                    <Canvas x:Name="LabelCanvas" IsHitTestVisible="False">
+                        <Canvas.RenderTransform>
+                            <TranslateTransform x:Name="LabelShift" />
+                        </Canvas.RenderTransform>
+                    </Canvas>
                     <Canvas x:Name="StarCanvas" IsHitTestVisible="False" />
                 </Grid>
             </Viewbox>

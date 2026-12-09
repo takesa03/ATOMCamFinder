@@ -105,6 +105,7 @@ public sealed class LiveStacker : IDisposable
     private int _width, _height;
 
     private readonly object _latestLock = new();
+    private double _latestTotX, _latestTotY;
     private Mat? _latestAverage;    // CV_32FC1（0〜255、今の画面の位置）
     private int _latestCount;
     private double _latestSeconds;
@@ -195,6 +196,22 @@ public sealed class LiveStacker : IDisposable
     }
 
     /// <summary>直近の平均画像の写し（CV_32FC1、0〜255、今の画面の位置）。無ければ null。呼んだ側が Dispose する。</summary>
+    /// <summary>
+    /// 最新の平均画像と、それを出したときの画面の動きの合計（<see cref="TrackState.TotalX"/> と同じ向き）。
+    /// 後で <c>今の合計 − この値</c> を足すと、この画像の座標が今の画面の座標になる。
+    /// </summary>
+    public Mat? GetLatestAverage(out int frameCount, out double seconds, out double totalX, out double totalY)
+    {
+        lock (_latestLock)
+        {
+            frameCount = _latestCount;
+            seconds = _latestSeconds;
+            totalX = _latestTotX;
+            totalY = _latestTotY;
+            return _latestAverage?.Clone();
+        }
+    }
+
     public Mat? GetLatestAverage(out int frameCount, out double seconds)
     {
         lock (_latestLock)
@@ -530,6 +547,8 @@ public sealed class LiveStacker : IDisposable
             _latestAverage = avg;
             _latestCount = _totalCount;
             _latestSeconds = seconds;
+            _latestTotX = TotX;
+            _latestTotY = TotY;
         }
         old?.Dispose();
 
