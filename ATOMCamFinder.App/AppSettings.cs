@@ -16,6 +16,24 @@ public sealed class AppSettings
     public bool AlignStack { get; set; } = true;
     public bool RawWhileMoving { get; set; } = true;
 
+    // ---- ファインダー ----
+
+    /// <summary>メイン鏡筒とカメラ（アイピース）の組み合わせ。</summary>
+    public List<ATOMCamFinder.Core.Finder.OpticsPreset> Presets { get; set; } = [];
+    public int SelectedPreset { get; set; }
+
+    /// <summary>ATOM Cam の画素スケール（分／画素、画面中心付近）。プレートソルブで実測したら置き換える。</summary>
+    public double AtomArcminPerPixel { get; set; } = 3.2;
+
+    /// <summary>メイン鏡筒の中心（ATOM Cam の画素）。NaN なら画面の中央。</summary>
+    public double TargetX { get; set; } = double.NaN;
+    public double TargetY { get; set; } = double.NaN;
+
+    public bool ShowFov { get; set; } = true;
+    public bool ShowZoom { get; set; } = true;
+    public double ZoomFactor { get; set; } = 4;
+    public bool ZoomUsesStack { get; set; } = true;
+
     public double BlackLevel { get; set; } = 0;
     public double WhiteLevel { get; set; } = 255;
     public double Gamma { get; set; } = 1.0;

@@ -28,7 +28,8 @@ public partial class MainWindow : System.Windows.Window
     private volatile bool _rawWhileMoving;
     private volatile GrayFrame? _lastRaw;
 
-    private WriteableBitmap? _bitmap;
+    private WriteableBitmap? _rawBitmap;
+    private WriteableBitmap? _stackBitmap;
     private bool _loading = true;
 
     // 統計
@@ -72,10 +73,13 @@ public partial class MainWindow : System.Windows.Window
 
         _stacker.OutputReady += OnStackOutput;
 
+        InitFinder();
+
         _loading = false;
         ApplyStretch();
         ApplyFlip();
         ApplyStackSettings();
+        UpdateOverlay();
 
         CompositionTarget.Rendering += OnRendering;
         Loaded += (_, _) =>
@@ -141,8 +145,10 @@ public partial class MainWindow : System.Windows.Window
         _stackSlot.TryTake(out _, out _, out _);
         _lastStack = null;
         _lastRaw = null;
-        _bitmap = null;
+        _rawBitmap = null;
+        _stackBitmap = null;
         PreviewImage.Source = null;
+        ZoomBrush.ImageSource = null;
 
         _status = "未接続";
         ConnectButton.Content = "接続";
@@ -171,9 +177,8 @@ public partial class MainWindow : System.Windows.Window
         _lastRaw = frame;
         _stacker.Post(frame);
 
-        // 平均を表示している間は、生のフレームの明るさの調整を省く（動かしている間に生を出すときは除く）。
-        if (!_showStack || RawNow)
-            _rawSlot.Publish(frame.Width, frame.Height, dst => _stretch.Apply(frame.Data, dst));
+        // 生の映像は、本画面か拡大窓のどちらかで使うので常に用意する（表の引き当てだけなので軽い）。
+        _rawSlot.Publish(frame.Width, frame.Height, dst => _stretch.Apply(frame.Data, dst));
 
         Interlocked.Increment(ref _rxCount);
     }
@@ -194,18 +199,37 @@ public partial class MainWindow : System.Windows.Window
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        var slot = _showStack && !RawNow ? _stackSlot : _rawSlot;
-        if (slot.TryTake(out var data, out int w, out int h))
+        bool rawChanged = UpdateBitmap(_rawSlot, ref _rawBitmap);
+        bool stackChanged = UpdateBitmap(_stackSlot, ref _stackBitmap);
+
+        bool rawNow = RawNow;
+        bool mainStack = _showStack && !rawNow && _stackBitmap != null;
+        var main = mainStack ? _stackBitmap : _rawBitmap ?? _stackBitmap;
+        if (!ReferenceEquals(PreviewImage.Source, main)) PreviewImage.Source = main;
+        if (mainStack ? stackChanged : rawChanged) _shownCount++;
+
+        if (main != null && (SceneGrid.Width != main.PixelWidth || SceneGrid.Height != main.PixelHeight))
         {
-            if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
-            {
-                _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Gray8, null);
-                PreviewImage.Source = _bitmap;
-            }
-            _bitmap.WritePixels(new Int32Rect(0, 0, w, h), data, w, 0);
-            _shownCount++;
+            SceneGrid.Width = main.PixelWidth;
+            SceneGrid.Height = main.PixelHeight;
+            UpdateOverlay();
         }
+
+        bool zoomStack = _settings.ZoomUsesStack && !rawNow && _stackBitmap != null;
+        var zoom = zoomStack ? _stackBitmap : main;
+        if (!ReferenceEquals(ZoomBrush.ImageSource, zoom)) ZoomBrush.ImageSource = zoom;
+
         UpdateStats();
+    }
+
+    /// <summary>受け渡し口に新しい画像があれば、その画像用のビットマップに書く。</summary>
+    private static bool UpdateBitmap(FrameSlot slot, ref WriteableBitmap? bitmap)
+    {
+        if (!slot.TryTake(out var data, out int w, out int h)) return false;
+        if (bitmap == null || bitmap.PixelWidth != w || bitmap.PixelHeight != h)
+            bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Gray8, null);
+        bitmap.WritePixels(new Int32Rect(0, 0, w, h), data, w, 0);
+        return true;
     }
 
     private void UpdateStats()
@@ -328,6 +352,8 @@ public partial class MainWindow : System.Windows.Window
         _settings.FlipVertical = FlipVCheck.IsChecked == true;
         FlipTransform.ScaleX = _settings.FlipHorizontal ? -1 : 1;
         FlipTransform.ScaleY = _settings.FlipVertical ? -1 : 1;
+        ZoomFlipTransform.ScaleX = FlipTransform.ScaleX;
+        ZoomFlipTransform.ScaleY = FlipTransform.ScaleY;
     }
 
     // ---- 終了 ----

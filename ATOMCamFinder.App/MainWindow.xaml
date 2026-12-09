@@ -17,6 +17,21 @@
             <TextBox x:Name="UrlBox" Margin="0,4" VerticalContentAlignment="Center" />
         </DockPanel>
 
+        <!-- ファインダー -->
+        <WrapPanel DockPanel.Dock="Top" Background="{StaticResource PanelBrush}">
+            <Button Content="鏡筒・カメラ…" Click="OpticsButton_Click" Margin="8,4,4,4" />
+            <TextBlock x:Name="PresetText" Margin="4,0,12,0" />
+            <CheckBox x:Name="ShowFovCheck" Content="画角枠" Checked="FinderView_Changed" Unchecked="FinderView_Changed" Margin="8,4,0,4" />
+            <CheckBox x:Name="ShowZoomCheck" Content="拡大窓" Checked="FinderView_Changed" Unchecked="FinderView_Changed" Margin="12,4,0,4" />
+            <StackPanel Orientation="Horizontal" Margin="8,4">
+                <Slider x:Name="ZoomSlider" Width="90" Minimum="2" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True"
+                        ValueChanged="Zoom_Changed" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Value, ElementName=ZoomSlider, StringFormat=×{0:0}}" Width="28" Margin="4,0" />
+            </StackPanel>
+            <CheckBox x:Name="ZoomStackCheck" Content="拡大窓は平均" Checked="FinderView_Changed" Unchecked="FinderView_Changed" Margin="4,4,0,4"
+                      ToolTip="拡大窓には平均画像を表示する（本画面が生の映像でも）" />
+        </WrapPanel>
+
         <!-- 表示の調整 -->
         <WrapPanel DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" Margin="0">
             <CheckBox x:Name="StackCheck" Content="平均を表示" Checked="Stack_Changed" Unchecked="Stack_Changed" Margin="8,4,0,4"
@@ -63,12 +78,36 @@
 
         <!-- プレビュー -->
         <Grid x:Name="PreviewHost" ClipToBounds="True">
-            <Image x:Name="PreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="Linear"
-                   RenderTransformOrigin="0.5,0.5">
-                <Image.RenderTransform>
-                    <ScaleTransform x:Name="FlipTransform" ScaleX="1" ScaleY="1" />
-                </Image.RenderTransform>
-            </Image>
+            <!-- 映像と重ね描き（画角枠など）は同じ画素の座標で描き、まとめて拡大・反転する -->
+            <Viewbox Stretch="Uniform">
+                <Grid x:Name="SceneGrid" Width="1920" Height="1080" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform>
+                        <ScaleTransform x:Name="FlipTransform" ScaleX="1" ScaleY="1" />
+                    </Grid.RenderTransform>
+                    <Image x:Name="PreviewImage" Stretch="Fill" RenderOptions.BitmapScalingMode="Linear" />
+                    <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" />
+                </Grid>
+            </Viewbox>
+
+            <!-- 拡大窓（メイン鏡筒の中心のまわり） -->
+            <Border x:Name="ZoomPanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                    Background="Black" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <DockPanel>
+                    <TextBlock x:Name="ZoomTitle" DockPanel.Dock="Top" Margin="6,2" FontSize="11" />
+                    <Grid x:Name="ZoomGrid" Width="360" Height="360" ClipToBounds="True" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <ScaleTransform x:Name="ZoomFlipTransform" ScaleX="1" ScaleY="1" />
+                        </Grid.RenderTransform>
+                        <Rectangle>
+                            <Rectangle.Fill>
+                                <ImageBrush x:Name="ZoomBrush" ViewboxUnits="Absolute" Stretch="Fill"
+                                            RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            </Rectangle.Fill>
+                        </Rectangle>
+                        <Canvas x:Name="ZoomOverlay" IsHitTestVisible="False" />
+                    </Grid>
+                </DockPanel>
+            </Border>
         </Grid>
     </DockPanel>
 </Window>

@@ -1,0 +1,97 @@
+<Window x:Class="ATOMCamFinder.App.OpticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="鏡筒・カメラ" Width="620" Height="440" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
+    <Window.Resources>
+        <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Width" Value="90" />
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="10">
+        <!-- OK / キャンセル -->
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="OK" IsDefault="True" MinWidth="80" Click="Ok_Click" />
+            <Button Content="キャンセル" IsCancel="True" MinWidth="80" />
+        </StackPanel>
+
+        <!-- ATOM Cam -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,8,0,0">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="ATOM Cam の画素スケール（画面中心付近）" Margin="0,0,8,0" />
+                <TextBox x:Name="AtomScaleBox" Style="{StaticResource Field}" TextChanged="Field_Changed" />
+                <TextBlock Text="分／画素" Margin="6,0,0,0" />
+                <TextBlock Text="（位置の特定をすると実測値に置き換わる予定）" Foreground="{StaticResource DisabledTextBrush}" Margin="10,0,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- 組み合わせの一覧 -->
+        <DockPanel DockPanel.Dock="Left" Width="200" Margin="0,0,12,0">
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                <Button Content="追加" Click="Add_Click" Margin="0,0,4,0" />
+                <Button Content="複製" Click="Duplicate_Click" Margin="0,0,4,0" />
+                <Button Content="削除" Click="Delete_Click" Margin="0" />
+            </StackPanel>
+            <ListBox x:Name="PresetList" SelectionChanged="PresetList_SelectionChanged"
+                     Background="{StaticResource ControlBrush}" Foreground="{StaticResource TextBrush}"
+                     BorderBrush="{StaticResource BorderBrush}" />
+        </DockPanel>
+
+        <!-- 選んだ組み合わせ -->
+        <Grid x:Name="EditGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="名前" Style="{StaticResource Label}" />
+            <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Margin="0,3" TextChanged="Field_Changed" />
+
+            <TextBlock Grid.Row="1" Text="見え方" Style="{StaticResource Label}" />
+            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,5">
+                <RadioButton x:Name="CameraRadio" Content="カメラ" GroupName="Kind" Checked="Field_Changed" />
+                <RadioButton x:Name="EyepieceRadio" Content="アイピース" GroupName="Kind" Checked="Field_Changed" Margin="16,0,0,0" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="2" Text="鏡筒の焦点距離 (mm)" Style="{StaticResource Label}" />
+            <TextBox Grid.Row="2" Grid.Column="1" x:Name="FocalBox" Style="{StaticResource Field}" TextChanged="Field_Changed"
+                     ToolTip="レデューサー・エクステンダーを含めた実効の焦点距離" />
+
+            <TextBlock Grid.Row="3" x:Name="SensorLabel" Text="センサー 幅×高さ (mm)" Style="{StaticResource Label}" />
+            <StackPanel Grid.Row="3" Grid.Column="1" x:Name="SensorPanel" Orientation="Horizontal">
+                <TextBox x:Name="SensorWBox" Style="{StaticResource Field}" Width="70" TextChanged="Field_Changed" />
+                <TextBlock Text="×" Margin="6,0" />
+                <TextBox x:Name="SensorHBox" Style="{StaticResource Field}" Width="70" TextChanged="Field_Changed" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="4" x:Name="EpLabel" Text="アイピース (mm)" Style="{StaticResource Label}" />
+            <TextBox Grid.Row="4" Grid.Column="1" x:Name="EpFocalBox" Style="{StaticResource Field}" TextChanged="Field_Changed" />
+
+            <TextBlock Grid.Row="5" x:Name="AfovLabel" Text="見かけ視界 (°)" Style="{StaticResource Label}" />
+            <TextBox Grid.Row="5" Grid.Column="1" x:Name="AfovBox" Style="{StaticResource Field}" TextChanged="Field_Changed" />
+
+            <TextBlock Grid.Row="6" x:Name="RotationLabel" Text="回転 (°、時計回り)" Style="{StaticResource Label}" />
+            <TextBox Grid.Row="6" Grid.Column="1" x:Name="RotationBox" Style="{StaticResource Field}" TextChanged="Field_Changed"
+                     ToolTip="ATOM Cam の画面に対するメインカメラの傾き。画面で見ながら合わせる" />
+
+            <TextBlock Grid.Row="7" Grid.ColumnSpan="2" x:Name="ResultText" Margin="0,12,0,0" HorizontalAlignment="Left" TextWrapping="Wrap" />
+        </Grid>
+    </DockPanel>
+</Window>
