@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>ATOMCamFinder</AssemblyName>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,4 +38,7 @@
     </PropertyGroup>
   </Target>
 
+  <ItemGroup>
+    <Resource Include="AppIcon.ico" />
+  </ItemGroup>
 </Project>

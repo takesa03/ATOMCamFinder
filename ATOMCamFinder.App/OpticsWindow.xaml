@@ -1,7 +1,7 @@
 <Window x:Class="ATOMCamFinder.App.OpticsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="鏡筒・カメラ" Width="620" Height="440" ResizeMode="NoResize"
+        Title="鏡筒・カメラ" Icon="AppIcon.ico" Width="620" Height="440" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
     <Window.Resources>
         <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">

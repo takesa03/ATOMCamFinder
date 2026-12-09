@@ -225,6 +225,7 @@ public partial class MainWindow : System.Windows.Window
         if (!ReferenceEquals(ZoomBrush.ImageSource, zoom)) ZoomBrush.ImageSource = zoom;
         UpdateStarMarker();
         UpdateSky();
+        UpdateGoto();
 
         UpdateStats();
     }

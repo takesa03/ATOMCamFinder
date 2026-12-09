@@ -1,0 +1,75 @@
+# ATOMCamFinder
+
+ATOM Cam2（atomcam_tools の RTSP）を望遠鏡に載せて、広角のファインダーとして使う Windows アプリです。
+
+- ノイズを減らすため、映像を 0.5〜3 秒ぶん加算平均して表示します（バックグラウンド処理で、プレビューは遅れません）
+- 望遠鏡を動かしても、画面の動きを追って平均画像がぼけないようにします
+- メイン鏡筒（カメラまたはアイピース）の画角枠と中心の十字を、映像に重ねます
+- 星を選んでメイン鏡筒の中心に導入し「確定」すると、その位置をメイン鏡筒の中心として覚えます
+- ASTAP で一定間隔ごとに位置を特定し、天体名を重ねます
+- 天体名を入れると、その天体の位置（画面の外なら方向と角距離）を示します
+
+## 必要なもの
+
+- Windows 10/11（64 ビット）
+- ATOM Cam2 と [atomcam_tools](https://github.com/mnakada/atomcam_tools)（RTSP を有効にする）
+- 位置の特定と天体名を使うとき：[ASTAP](https://www.hnsky.org/astap.htm) と、広角用の星のデータベース **W08**
+  （ATOM Cam の画角は高さ方向で約 57° あるため）
+
+## ATOM Cam の設定
+
+- atomcam_tools で RTSP を有効にします。URL は例えば `rtsp://atomcam.local:8554/video0_unicast` です
+- 夜はモノクロの暗視モードにします（カラーナイトビジョンは使いません）。モノクロのほうが感度が高く、アプリは輝度だけを受け取ります
+
+## 使い方
+
+1. RTSP URL を入れて「接続」します。つながりにくいときは「TCP」を外すと改善することがあります
+2. 「鏡筒・カメラ…」で、メイン鏡筒の焦点距離と、カメラのセンサーの大きさ（またはアイピースの焦点距離と見かけ視界）を登録します
+3. **中心を合わせる**
+   1. 明るい星を画面でクリックします（緑の丸が付き、望遠鏡を動かしても追いかけます）
+   2. 望遠鏡を動かして、その星をメインのカメラやアイピースの中心に入れます
+   3. 「確定（中心にする）」を押します。必要なら矢印キー（Shift で大きく）で微調整します
+4. **導入する**：目的の天体が十字に来るように望遠鏡を動かします
+   - 最下段の「位置を特定」をオンにすると、20 秒ごとに ASTAP で解いて天体名を重ねます（動かしている間は待ちます）
+   - 「導入」欄に `M42`、`NGC7000`、`Vega` などを入れて Enter を押すと、画面の中なら紫の丸、外なら中心からの矢印で示します
+
+## 表示の調整
+
+- 平均の秒数：長いほどノイズが減りますが、動かしたときに貯め直す時間が延びます
+- 動かす間は生：望遠鏡を動かしている間は、平均ではなく最新の映像を表示します
+- 黒・白・ガンマ、「自動」：明るさの調整
+- 拡大窓：中心のまわりを 2〜8 倍に拡大して表示します
+- 左右反転・上下反転：ATOM Cam の取り付け向きに合わせます
+
+## 設定とログ
+
+- 設定：`%APPDATA%\ATOMCamFinder\settings.json`
+- RTSP のログ：`%APPDATA%\ATOMCamFinder\logs\`（「ログ」ボタンで開きます）
+
+## ビルド
+
+.NET 8 SDK が必要です。
+
+```powershell
+dotnet build ATOMCamFinder.slnx -c Release
+```
+
+1 ファイルにまとめる場合：
+
+```powershell
+dotnet publish ATOMCamFinder.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+```
+
+## 構成
+
+- `ATOMCamFinder.Core`
+  - `Video`：RTSP の受信（OpenCvSharp / FFmpeg）、接続の診断
+  - `Processing`：加算平均、画面の動きの追跡、明るさの自動調整
+  - `Finder`：画角の計算、星の重心、位置の特定の定期実行、導入アシスト
+  - `Astrometry`：ASTAP での位置の特定、天体カタログ（HDMI_CAPTURE から流用）
+- `ATOMCamFinder.App`：WPF の画面
+
+## 注意
+
+- 天体カタログはアプリに同梱せず、インストール済みの ASTAP の `deep_sky.csv` を実行時に読みます
+- ATOM Cam のレンズは歪みが大きいため、画面の端では天体名や画素スケールがずれることがあります

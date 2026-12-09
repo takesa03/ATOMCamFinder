@@ -186,7 +186,7 @@ public partial class MainWindow
 
         if (fix == null)
         {
-            _skyInfo = _skyStatus;
+            _skyInfo = _gotoInfo.Length > 0 ? $"{_gotoInfo}    {_skyStatus}" : _skyStatus;
             return;
         }
 
@@ -200,6 +200,7 @@ public partial class MainWindow
             : "";
         int age = (int)(DateTime.Now - fix.Time).TotalSeconds;
         _skyInfo = $"{where}（{age} 秒前に特定）" + (_skyStatus.Length > 0 ? $"  {_skyStatus}" : "");
+        if (_gotoInfo.Length > 0) _skyInfo = $"{_gotoInfo}    {_skyInfo}";
     }
 
     private static string FormatRa(double deg)
