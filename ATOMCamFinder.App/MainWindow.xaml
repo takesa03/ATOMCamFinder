@@ -26,6 +26,10 @@
                         ValueChanged="StackSeconds_Changed" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Value, ElementName=StackSecondsSlider, StringFormat={}{0:0.0} 秒}" Width="44" Margin="4,0" />
             </StackPanel>
+            <CheckBox x:Name="AlignCheck" Content="位置合わせ" Checked="Stack_Changed" Unchecked="Stack_Changed" Margin="4,4,0,4"
+                      ToolTip="画面の動きを追跡し、位置を合わせてから平均する（動かしても星がぼけない）" />
+            <CheckBox x:Name="RawWhileMovingCheck" Content="動かす間は生" Checked="Stack_Changed" Unchecked="Stack_Changed" Margin="8,4,0,4"
+                      ToolTip="大きく動かしている間は、平均ではなく最新の映像を表示する（反応を速くする）" />
             <Rectangle Width="1" Fill="{StaticResource BorderBrush}" Margin="8,6" />
             <StackPanel Orientation="Horizontal" Margin="8,4">
                 <TextBlock Text="黒" Margin="0,0,4,0" />

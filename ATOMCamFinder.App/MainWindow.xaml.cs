@@ -25,6 +25,7 @@ public partial class MainWindow : System.Windows.Window
     private readonly FrameSlot _rawSlot = new();
     private readonly FrameSlot _stackSlot = new();
     private volatile bool _showStack;
+    private volatile bool _rawWhileMoving;
     private volatile GrayFrame? _lastRaw;
 
     private WriteableBitmap? _bitmap;
@@ -47,6 +48,8 @@ public partial class MainWindow : System.Windows.Window
         AutoConnectCheck.IsChecked = _settings.AutoConnect;
         StackCheck.IsChecked = _settings.ShowStack;
         StackSecondsSlider.Value = _settings.StackSeconds;
+        AlignCheck.IsChecked = _settings.AlignStack;
+        RawWhileMovingCheck.IsChecked = _settings.RawWhileMoving;
         BlackSlider.Value = _settings.BlackLevel;
         WhiteSlider.Value = _settings.WhiteLevel;
         GammaSlider.Value = _settings.Gamma;
@@ -168,8 +171,8 @@ public partial class MainWindow : System.Windows.Window
         _lastRaw = frame;
         _stacker.Post(frame);
 
-        // 平均を表示している間は、生のフレームの明るさの調整を省く。
-        if (!_showStack)
+        // 平均を表示している間は、生のフレームの明るさの調整を省く（動かしている間に生を出すときは除く）。
+        if (!_showStack || RawNow)
             _rawSlot.Publish(frame.Width, frame.Height, dst => _stretch.Apply(frame.Data, dst));
 
         Interlocked.Increment(ref _rxCount);
@@ -186,9 +189,12 @@ public partial class MainWindow : System.Windows.Window
 
     // ---- UI（描画のタイミング） ----
 
+    /// <summary>平均を表示する設定でも、今は生の映像を出すか（大きく動かしている間）。</summary>
+    private bool RawNow => _rawWhileMoving && _stacker.Track.Moving;
+
     private void OnRendering(object? sender, EventArgs e)
     {
-        var slot = _showStack ? _stackSlot : _rawSlot;
+        var slot = _showStack && !RawNow ? _stackSlot : _rawSlot;
         if (slot.TryTake(out var data, out int w, out int h))
         {
             if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
@@ -231,7 +237,10 @@ public partial class MainWindow : System.Windows.Window
         string stack = st != null
             ? $"平均 {st.Seconds:0.0} 秒・{st.FrameCount} 枚（{stacks / sec:0.0} 回/秒, {st.ProcessMs:0} ms）"
             : "平均 準備中";
-        StatsText.Text = $"{size}  受信 {rx / sec:0.0} fps  表示 {shown / sec:0.0} fps  {stack}  {luma}";
+        var tr = _stacker.Track;
+        string track = $"移動 {tr.TotalX:+0.0;-0.0},{tr.TotalY:+0.0;-0.0}px（{tr.Speed:0.0}px/枚, 相関 {tr.Response:0.00}, 貯め直し {tr.ResetCount}）"
+            + (tr.Moving ? " 動作中" : "");
+        StatsText.Text = $"{size}  受信 {rx / sec:0.0} fps  表示 {shown / sec:0.0} fps  {stack}  {track}  {luma}";
     }
 
     // ---- 平均 ----
@@ -245,7 +254,11 @@ public partial class MainWindow : System.Windows.Window
         if (_loading) return;
         _settings.ShowStack = StackCheck.IsChecked == true;
         _settings.StackSeconds = StackSecondsSlider.Value;
+        _settings.AlignStack = AlignCheck.IsChecked == true;
+        _settings.RawWhileMoving = RawWhileMovingCheck.IsChecked == true;
         _showStack = _settings.ShowStack;
+        _rawWhileMoving = _settings.RawWhileMoving;
+        _stacker.AlignEnabled = _settings.AlignStack;
         _stacker.WindowSeconds = _settings.StackSeconds;
         // 切り替えた直後も今の画像が出るように
         _stacker.SetStretch(BlackSlider.Value, WhiteSlider.Value, GammaSlider.Value);

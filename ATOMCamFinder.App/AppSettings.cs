@@ -13,6 +13,8 @@ public sealed class AppSettings
 
     public bool ShowStack { get; set; } = true;
     public double StackSeconds { get; set; } = 1.5;
+    public bool AlignStack { get; set; } = true;
+    public bool RawWhileMoving { get; set; } = true;
 
     public double BlackLevel { get; set; } = 0;
     public double WhiteLevel { get; set; } = 255;
