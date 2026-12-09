@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Threading.Channels;
+using ATOMCamFinder.Core.Finder;
 using ATOMCamFinder.Core.Video;
 using OpenCvSharp;
 
@@ -38,6 +39,23 @@ public sealed class TrackState
 
     public int ResetCount { get; init; }
     public double TrackMs { get; init; }
+}
+
+/// <summary>選んだ星の追跡の状態。</summary>
+public sealed class StarState
+{
+    public bool Active { get; init; }
+
+    /// <summary>今の画面での位置（画素）。</summary>
+    public double X { get; init; }
+    public double Y { get; init; }
+
+    /// <summary>最後に平均画像で星の重心を確かめられたか（できなければ画面の動きから位置を予測しているだけ）。</summary>
+    public bool Confirmed { get; init; }
+    public double Snr { get; init; }
+
+    /// <summary>選ぼうとしたが、近くに星が見つからなかった。</summary>
+    public bool NotFound { get; init; }
 }
 
 /// <summary>
@@ -100,6 +118,21 @@ public sealed class LiveStacker : IDisposable
     private long _lastResetTimestamp;
     private volatile TrackState _trackState = new();
 
+    // 選んだ星
+    private const int StarSearchRadius = 30;   // クリックした位置から探す半径
+    private const int StarRefineRadius = 10;   // 追跡中に重心を取り直す半径
+    private readonly object _starLock = new();
+    private (double X, double Y)? _starRequest;
+    private bool _starClearRequest;
+    private bool _starActive;
+    private double _starAnchorX, _starAnchorY;     // 最後に確かめた位置
+    private double _starAnchorTotX, _starAnchorTotY; // そのときの画面の動きの合計
+    private int _starMisses;
+    private double _starSnr;
+    private bool _starNotFound;
+    private double _emitTotX, _emitTotY;           // 最新の平均画像を出したときの画面の動きの合計
+    private volatile StarState _starState = new();
+
     private volatile bool _resetRequested;
     private volatile bool _restretchRequested;
     private volatile int _windowBuckets = 3;
@@ -130,6 +163,23 @@ public sealed class LiveStacker : IDisposable
 
     /// <summary>直近の追跡の状態。</summary>
     public TrackState Track => _trackState;
+
+    /// <summary>選んだ星の状態。</summary>
+    public StarState Star => _starState;
+
+    /// <summary>この位置（今の画面の画素）の近くの星を選ぶ（次のフレームで探す）。</summary>
+    public void SelectStar(double x, double y)
+    {
+        lock (_starLock) { _starRequest = (x, y); _starClearRequest = false; }
+    }
+
+    /// <summary>星の選択をやめる。</summary>
+    public void ClearStar()
+    {
+        lock (_starLock) { _starRequest = null; _starClearRequest = true; }
+        // フレームが来ない（切断中）ときもすぐ消えるように、状態はここでも消す
+        _starState = new StarState();
+    }
 
     /// <summary>受信スレッドから呼ぶ。待たない。</summary>
     public void Post(GrayFrame frame) => _queue.Writer.TryWrite(frame);
@@ -194,6 +244,7 @@ public sealed class LiveStacker : IDisposable
             _height = frame.Height;
             _baseX = _baseY = 0;
             _resetCount = 0;
+            _starActive = false;
             Restart(src, frame.Timestamp, countAsReset: false);
         }
         else
@@ -237,6 +288,104 @@ public sealed class LiveStacker : IDisposable
 
         if (!emitted && _restretchRequested && _totalCount > 0)
             Emit();
+
+        UpdateStar(src);
+    }
+
+    private double TotX => _baseX + _offX;
+    private double TotY => _baseY + _offY;
+
+    /// <summary>星の選択の要求を処理し、選んだ星の今の位置を画面の動きから求める。</summary>
+    private void UpdateStar(Mat frame)
+    {
+        (double X, double Y)? request;
+        bool clear;
+        lock (_starLock)
+        {
+            request = _starRequest;
+            clear = _starClearRequest;
+            _starRequest = null;
+            _starClearRequest = false;
+        }
+
+        if (clear)
+        {
+            _starActive = false;
+            _starNotFound = false;
+        }
+
+        if (request is { } r)
+        {
+            // ノイズの少ない平均画像で探す（無ければこのフレーム）。平均画像は出したときの位置なので、その後の動きを戻す。
+            StarSpot? spot = null;
+            using (var avg = GetLatestAverage(out _, out _))
+            {
+                if (avg != null)
+                {
+                    double ax = r.X - (TotX - _emitTotX), ay = r.Y - (TotY - _emitTotY);
+                    if (StarCentroid.Find(avg, ax, ay, StarSearchRadius) is { } s)
+                        spot = s with { X = s.X + (TotX - _emitTotX), Y = s.Y + (TotY - _emitTotY) };
+                }
+            }
+            spot ??= StarCentroid.Find(frame, r.X, r.Y, StarSearchRadius);
+
+            if (spot is { } found)
+            {
+                _starActive = true;
+                _starNotFound = false;
+                _starAnchorX = found.X;
+                _starAnchorY = found.Y;
+                _starAnchorTotX = TotX;
+                _starAnchorTotY = TotY;
+                _starSnr = found.Snr;
+                _starMisses = 0;
+            }
+            else
+            {
+                _starActive = false;
+                _starNotFound = true;
+            }
+        }
+
+        PublishStar();
+    }
+
+    /// <summary>平均画像ができたときに、選んだ星の重心を取り直す（画面の動きの予測のずれを直す）。</summary>
+    private void RefineStar(Mat avgCurrent)
+    {
+        if (!_starActive) return;
+        double px = _starAnchorX + (TotX - _starAnchorTotX);
+        double py = _starAnchorY + (TotY - _starAnchorTotY);
+        if (StarCentroid.Find(avgCurrent, px, py, StarRefineRadius, 4) is { } s)
+        {
+            _starAnchorX = s.X;
+            _starAnchorY = s.Y;
+            _starAnchorTotX = TotX;
+            _starAnchorTotY = TotY;
+            _starSnr = s.Snr;
+            _starMisses = 0;
+        }
+        else
+        {
+            _starMisses++;
+        }
+    }
+
+    private void PublishStar()
+    {
+        if (!_starActive)
+        {
+            _starState = new StarState { Active = false, NotFound = _starNotFound };
+            return;
+        }
+        _starState = new StarState
+        {
+            Active = true,
+            X = _starAnchorX + (TotX - _starAnchorTotX),
+            Y = _starAnchorY + (TotY - _starAnchorTotY),
+            Confirmed = _starMisses < 4,
+            Snr = _starSnr,
+        };
     }
 
     /// <summary>このフレームのずれを求め、必要なら平均を貯め直す。</summary>
@@ -367,6 +516,10 @@ public sealed class LiveStacker : IDisposable
         {
             avgRef.CopyTo(avg);
         }
+
+        _emitTotX = TotX;
+        _emitTotY = TotY;
+        RefineStar(avg);
 
         byte[] display = StretchToBytes(avg, _stretch);
 

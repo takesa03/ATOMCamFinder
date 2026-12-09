@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using ATOMCamFinder.Core.Finder;
@@ -160,4 +161,137 @@ public partial class MainWindow
             Stroke = FovBrush, StrokeThickness = thickness,
         });
     }
+
+    // ---- 星を選んで中心を決める ----
+
+    private static readonly Brush StarBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x40, 0xFF, 0x80)));
+    private static readonly Brush StarLostBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xC0, 0x40)));
+    private Ellipse? _starMark, _zoomStarMark;
+    private Line? _starLine;
+
+    private void Preview_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_source == null || PreviewImage.Source == null) return;
+        var pos = e.GetPosition(SceneGrid);   // 反転・拡大を戻した、映像の画素の位置
+        if (pos.X < 0 || pos.Y < 0 || pos.X >= SceneGrid.Width || pos.Y >= SceneGrid.Height) return;
+        _stacker.SelectStar(pos.X, pos.Y);
+    }
+
+    private void Zoom_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;   // 下の本画面のクリックとして扱わない
+        if (_source == null) return;
+        var pos = e.GetPosition(ZoomGrid);
+        if (pos.X < 0 || pos.Y < 0 || pos.X >= ZoomGrid.Width || pos.Y >= ZoomGrid.Height) return;
+        double zoom = Math.Max(1, _settings.ZoomFactor);
+        var t = TargetPoint;
+        _stacker.SelectStar(t.X + (pos.X - ZoomGrid.Width / 2) / zoom, t.Y + (pos.Y - ZoomGrid.Height / 2) / zoom);
+    }
+
+    private void Confirm_Click(object sender, RoutedEventArgs e)
+    {
+        var star = _stacker.Star;
+        if (!star.Active) return;
+        _settings.TargetX = star.X;
+        _settings.TargetY = star.Y;
+        _settings.Save();
+        UpdateOverlay();
+        _status = $"メイン鏡筒の中心を ({star.X:0.0}, {star.Y:0.0}) に設定しました";
+    }
+
+    private void ClearStar_Click(object sender, RoutedEventArgs e) => _stacker.ClearStar();
+
+    private void ResetTarget_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.TargetX = double.NaN;
+        _settings.TargetY = double.NaN;
+        _settings.Save();
+        UpdateOverlay();
+        _status = "メイン鏡筒の中心を画面の中央に戻しました";
+    }
+
+    /// <summary>矢印キーでメイン鏡筒の中心を微調整する（入力欄にいるときは除く）。</summary>
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBox) return;
+        double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5 : 0.5;
+        double dx = 0, dy = 0;
+        switch (e.Key)
+        {
+            case Key.Left: dx = -step; break;
+            case Key.Right: dx = step; break;
+            case Key.Up: dy = -step; break;
+            case Key.Down: dy = step; break;
+            default: return;
+        }
+        // 画面を反転していても、見た目の向きに動くようにする
+        if (_settings.FlipHorizontal) dx = -dx;
+        if (_settings.FlipVertical) dy = -dy;
+        var t = TargetPoint;
+        _settings.TargetX = t.X + dx;
+        _settings.TargetY = t.Y + dy;
+        UpdateOverlay();
+        e.Handled = true;
+    }
+
+    /// <summary>選んだ星の印を、描画のたびに今の位置へ動かす。</summary>
+    private void UpdateStarMarker()
+    {
+        var star = _stacker.Star;
+        ConfirmButton.IsEnabled = star.Active;
+
+        if (_starMark == null)
+        {
+            _starMark = new Ellipse { StrokeThickness = 2 };
+            _starLine = new Line { StrokeThickness = 1.5, StrokeDashArray = [4, 4], Opacity = 0.8 };
+            StarCanvas.Children.Add(_starLine);
+            StarCanvas.Children.Add(_starMark);
+            _zoomStarMark = new Ellipse { StrokeThickness = 1.5 };
+            ZoomStarCanvas.Children.Add(_zoomStarMark);
+        }
+
+        if (!star.Active)
+        {
+            _starMark.Visibility = _starLine!.Visibility = _zoomStarMark!.Visibility = Visibility.Collapsed;
+            _starInfo = star.NotFound ? "クリックした近くに星が見つかりません" : "";
+            return;
+        }
+
+        var brush = star.Confirmed ? StarBrush : StarLostBrush;
+        double scale = Math.Max(SceneGrid.Width / 1920.0, 0.25);
+        double r = 14 * scale;
+        _starMark.Width = _starMark.Height = r * 2;
+        _starMark.Stroke = brush;
+        _starMark.StrokeThickness = 2 * scale;
+        Canvas.SetLeft(_starMark, star.X - r);
+        Canvas.SetTop(_starMark, star.Y - r);
+        _starMark.Visibility = Visibility.Visible;
+
+        var t = TargetPoint;
+        _starLine!.X1 = star.X; _starLine.Y1 = star.Y;
+        _starLine.X2 = t.X; _starLine.Y2 = t.Y;
+        _starLine.Stroke = brush;
+        _starLine.StrokeThickness = 1.5 * scale;
+        _starLine.Visibility = Visibility.Visible;
+
+        // 拡大窓の中（範囲の外なら出さない）
+        double zoom = Math.Max(1, _settings.ZoomFactor);
+        double zx = ZoomGrid.Width / 2 + (star.X - t.X) * zoom;
+        double zy = ZoomGrid.Height / 2 + (star.Y - t.Y) * zoom;
+        double zr = 12;
+        _zoomStarMark!.Width = _zoomStarMark.Height = zr * 2;
+        _zoomStarMark.Stroke = brush;
+        Canvas.SetLeft(_zoomStarMark, zx - zr);
+        Canvas.SetTop(_zoomStarMark, zy - zr);
+        _zoomStarMark.Visibility = zx > -zr && zy > -zr && zx < ZoomGrid.Width + zr && zy < ZoomGrid.Height + zr
+            ? Visibility.Visible : Visibility.Collapsed;
+
+        // 星から中心までの距離（角度）
+        double dxp = t.X - star.X, dyp = t.Y - star.Y;
+        double distArcmin = Math.Sqrt(dxp * dxp + dyp * dyp) * _settings.AtomArcminPerPixel;
+        _starInfo = $"星→中心 {FovGeometry.FormatAngle(distArcmin / 60)}（{Math.Sqrt(dxp * dxp + dyp * dyp):0.0} 画素）"
+                    + (star.Confirmed ? $"  S/N {star.Snr:0}" : "  星を見失っています（動きから予測中）");
+    }
+
+    private string _starInfo = "";
 }

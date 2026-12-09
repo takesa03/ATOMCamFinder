@@ -141,6 +141,7 @@ public partial class MainWindow : System.Windows.Window
 
         // 切断したら画面を消す（古い映像を今の空と見間違えないように）。
         _stacker.Reset();
+        _stacker.ClearStar();
         _rawSlot.TryTake(out _, out _, out _);
         _stackSlot.TryTake(out _, out _, out _);
         _lastStack = null;
@@ -218,6 +219,7 @@ public partial class MainWindow : System.Windows.Window
         bool zoomStack = _settings.ZoomUsesStack && !rawNow && _stackBitmap != null;
         var zoom = zoomStack ? _stackBitmap : main;
         if (!ReferenceEquals(ZoomBrush.ImageSource, zoom)) ZoomBrush.ImageSource = zoom;
+        UpdateStarMarker();
 
         UpdateStats();
     }
@@ -243,7 +245,7 @@ public partial class MainWindow : System.Windows.Window
         _shownCount = 0;
         _statsWatch.Restart();
 
-        StatusText.Text = _status;
+        StatusText.Text = _starInfo.Length > 0 ? $"{_status}    {_starInfo}" : _status;
         if (_source == null)
         {
             StatsText.Text = "";
