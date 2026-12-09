@@ -1,0 +1,38 @@
+namespace ATOMCamFinder.Core.Video;
+
+/// <summary>
+/// 表示用の明るさの調整（黒レベル・白レベル・ガンマ）を 256 段の表（LUT）で行う。
+/// 表は設定を変えたときだけ作り直し、毎フレームは表を引くだけにする。
+/// </summary>
+public sealed class DisplayStretch
+{
+    private volatile byte[] _lut = Build(0, 255, 1.0);
+
+    public void Set(int black, int white, double gamma)
+    {
+        _lut = Build(black, white, gamma);
+    }
+
+    /// <summary><paramref name="src"/> を表で変換して <paramref name="dst"/> に書く（同じ長さ）。</summary>
+    public void Apply(byte[] src, byte[] dst)
+    {
+        var lut = _lut;
+        int n = Math.Min(src.Length, dst.Length);
+        for (int i = 0; i < n; i++) dst[i] = lut[src[i]];
+    }
+
+    private static byte[] Build(int black, int white, double gamma)
+    {
+        black = Math.Clamp(black, 0, 254);
+        white = Math.Clamp(white, black + 1, 255);
+        gamma = Math.Clamp(gamma, 0.1, 5.0);
+        var lut = new byte[256];
+        double range = white - black;
+        for (int v = 0; v < 256; v++)
+        {
+            double t = Math.Clamp((v - black) / range, 0, 1);
+            lut[v] = (byte)Math.Round(Math.Pow(t, 1.0 / gamma) * 255);
+        }
+        return lut;
+    }
+}
