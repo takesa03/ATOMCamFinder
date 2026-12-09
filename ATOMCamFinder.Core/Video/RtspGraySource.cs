@@ -16,10 +16,19 @@ namespace ATOMCamFinder.Core.Video;
 /// </remarks>
 public sealed class RtspGraySource : IDisposable
 {
-    private const int ReconnectDelayMs = 3000;
+    // 再接続までの待ち時間。失敗が続くほど延ばす（ATOM Cam 側に前の接続が残っていると、
+    // すぐにつなぎ直しても断られるため）。
+    // 成功するときは 1〜4 秒で開ける。ATOM Cam は正常に映像を送っていても、FFmpeg（OpenCV 同梱の 4.4）が
+    // ときどき開けずに止まるので、長く待たずに諦めてすぐ開き直す方が早くつながる。
+    private const int OpenTimeoutMs = 6000;
+    private const int ReadTimeoutMs = 5000;
+
+    private static readonly int[] ReconnectDelaysMs = [500, 500, 500, 1000, 1000, 2000, 3000, 5000];
 
     private readonly string _url;
     private readonly bool _useTcp;
+    private readonly bool _lowLatency;
+    private int _failures;
     private VideoCapture? _capture;
     private CancellationTokenSource? _cts;
     private Task? _task;
@@ -30,11 +39,17 @@ public sealed class RtspGraySource : IDisposable
     /// <summary>状態の変化（接続・切断・エラー）。受信スレッドから呼ばれる。</summary>
     public event EventHandler<string>? StatusChanged;
 
-    public RtspGraySource(string url, bool useTcp)
+    /// <param name="lowLatency">FFmpeg のバッファを減らして遅延を縮める（回線が不安定だとつながりにくくなることがある）。</param>
+    public RtspGraySource(string url, bool useTcp, bool lowLatency)
     {
         _url = url;
         _useTcp = useTcp;
+        _lowLatency = lowLatency;
     }
+
+    /// <summary>ログのフォルダ（%APPDATA%\ATOMCamFinder\logs、ファイルは rtsp-日付.log）。</summary>
+    public static string LogDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ATOMCamFinder", "logs");
 
     public bool IsRunning => _task is { IsCompleted: false };
     public int Width { get; private set; }
@@ -52,28 +67,50 @@ public sealed class RtspGraySource : IDisposable
         _task = Task.Factory.StartNew(() => Run(token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    public void Stop()
+    /// <summary>
+    /// 受信を止める。受信スレッドが接続を閉じ終えたら完了する Task を返す（待たずに戻る）。
+    /// ATOM Cam は前の接続が残っていると新しい接続を断ることがあるので、次の接続はこれを待ってから始める。
+    /// </summary>
+    public Task StopAsync()
     {
         _cts?.Cancel();
-        try { _task?.Wait(5000); } catch (AggregateException) { }
-        _task = null;
+        return _task ?? Task.CompletedTask;
+    }
+
+    public void Stop()
+    {
+        var t = StopAsync();
+        try { t.Wait(15000); } catch (AggregateException) { }
     }
 
     private void Connect()
     {
         ReleaseCapture();
 
-        // 遅延を減らすため、FFmpeg のバッファを最小にする（プロセス全体の環境変数として OpenCV が読む）。
+        // FFmpeg の設定（プロセス全体の環境変数として、開くときに OpenCV が読む）。
+        // stimeout は応答が無いときに諦めるまでの時間（マイクロ秒）。timeout は FFmpeg 4 では待ち受け（listen）の意味になり、つながらなくなるので使わない。
         string transport = _useTcp ? "tcp" : "udp";
-        Environment.SetEnvironmentVariable("OPENCV_FFMPEG_CAPTURE_OPTIONS",
-            $"rtsp_transport;{transport}|fflags;nobuffer|flags;low_delay|max_delay;0");
+        // analyzeduration / probesize: 開くときにストリームを調べる量を減らして、開くまでの時間を縮める
+        // （既定は 5 秒分・5MB まで読むので、1080p では開くのに数秒〜10 秒かかっていた）。
+        string options = $"rtsp_transport;{transport}|stimeout;5000000|analyzeduration;2000000|probesize;1000000";
+        if (_lowLatency) options += "|fflags;nobuffer|flags;low_delay";
+        Environment.SetEnvironmentVariable("OPENCV_FFMPEG_CAPTURE_OPTIONS", options);
+        string url = ResolveUrl();
+        Log($"接続を試みます: {url} ({options})");
 
-        var cap = new VideoCapture(_url, VideoCaptureAPIs.FFMPEG);
+        long t0 = Stopwatch.GetTimestamp();
+        // 開くまで・1 フレーム読むまでの上限（既定はどちらも 30 秒で、つながらないときに長く待たされる）。
+        // 53 = CAP_PROP_OPEN_TIMEOUT_MSEC, 54 = CAP_PROP_READ_TIMEOUT_MSEC
+        var cap = new VideoCapture(url, VideoCaptureAPIs.FFMPEG, [53, OpenTimeoutMs, 54, ReadTimeoutMs]);
+        double sec = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
         if (!cap.IsOpened())
         {
             cap.Dispose();
-            throw new InvalidOperationException($"RTSP に接続できませんでした: {_url}");
+            // 調査はサーバーに接続を 1 つ増やし時間もかかるので、5 回続けて失敗したときだけ行う
+            if (_failures == 4) RtspProbe.LogResponse(url, Log);
+            throw new InvalidOperationException($"RTSP を開けませんでした（{sec:0.0} 秒）");
         }
+        Log($"開きました（{sec:0.0} 秒）");
 
         cap.Set(VideoCaptureProperties.BufferSize, 1);
         cap.Set(VideoCaptureProperties.ConvertRgb, 0);
@@ -97,17 +134,22 @@ public sealed class RtspGraySource : IDisposable
             {
                 if (_capture == null)
                 {
-                    StatusChanged?.Invoke(this, $"接続中: {_url}");
+                    Report(_failures == 0 ? "接続中…" : $"接続中…（{_failures + 1} 回目）");
                     Connect();
-                    StatusChanged?.Invoke(this, $"接続しました（{Width}×{Height}）");
+                    _gotFrame = false;
                 }
 
                 if (!_capture!.Read(raw) || raw.Empty())
                 {
-                    StatusChanged?.Invoke(this, "切断されました。再接続します…");
-                    ReleaseCapture();
-                    Wait(token, ReconnectDelayMs);
+                    Fail(token, _gotFrame ? "切断されました" : "映像が届きません");
                     continue;
+                }
+
+                if (!_gotFrame)
+                {
+                    _gotFrame = true;
+                    _failures = 0;
+                    Report($"接続しました（{Width}×{Height}）");
                 }
 
                 Mat src = ToGray(raw, gray);
@@ -122,25 +164,110 @@ public sealed class RtspGraySource : IDisposable
                         Marshal.Copy(src.Ptr(y), data, y * src.Width, src.Width);
                 }
 
-                FrameReceived?.Invoke(this, new GrayFrame
+                var frame = new GrayFrame
                 {
                     Data = data,
                     Width = src.Width,
                     Height = src.Height,
                     Sequence = ++_sequence,
                     Timestamp = Stopwatch.GetTimestamp(),
-                });
+                };
+                // 受け取った側の不具合で接続をやり直さないように、ここで分けて捕まえる。
+                try { FrameReceived?.Invoke(this, frame); }
+                catch (Exception ex) { Log($"フレームの処理で例外: {ex}"); }
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
-                StatusChanged?.Invoke(this, $"エラー: {ex.Message}");
-                ReleaseCapture();
-                Wait(token, ReconnectDelayMs);
+                Fail(token, ex.Message);
             }
         }
 
         // 受信スレッドの中で解放する（Read の最中に別スレッドから解放しないため）。
         ReleaseCapture();
+        Log("受信を終了しました");
+    }
+
+    private bool _gotFrame;
+    // 名前 → IP の控え（接続をまたいで使い回す）。
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ResolvedHosts = new();
+
+    /// <summary>
+    /// URL のホスト名（atomcam.local など）を IP アドレスに置き換える。
+    /// mDNS（.local）の名前解決は FFmpeg に任せると数秒かかったり失敗したりするので、
+    /// ここで一度だけ調べて、つながっている間は使い回す。調べられなければ元の URL のまま。
+    /// </summary>
+    private string ResolveUrl()
+    {
+        if (!Uri.TryCreate(_url, UriKind.Absolute, out var uri)) return _url;
+        if (uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6) return _url;
+
+        // 失敗が続いたら IP が変わったかもしれないので、名前から調べ直す
+        if (_failures >= 3 && _failures % 3 == 0) ResolvedHosts.TryRemove(uri.Host, out _);
+
+        ResolvedHosts.TryGetValue(uri.Host, out var resolved);
+        if (resolved == null)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            try
+            {
+                var task = System.Net.Dns.GetHostAddressesAsync(uri.Host);
+                if (task.Wait(5000))
+                {
+                    var ip = task.Result.FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+                    if (ip != null)
+                    {
+                        resolved = ip.ToString();
+                        ResolvedHosts[uri.Host] = resolved;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"名前を解決できませんでした: {uri.Host}（{ex.GetBaseException().Message}）");
+            }
+            double sec = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
+            Log(resolved != null
+                ? $"{uri.Host} → {resolved}（{sec:0.0} 秒）"
+                : $"{uri.Host} の IP が分からないので名前のまま接続します（{sec:0.0} 秒）");
+        }
+        if (resolved == null) return _url;
+
+        var b = new UriBuilder(uri) { Host = resolved };
+        return b.Uri.ToString();
+    }
+
+    private void Fail(CancellationToken token, string reason)
+    {
+        ReleaseCapture();
+        int delay = ReconnectDelaysMs[Math.Min(_failures, ReconnectDelaysMs.Length - 1)];
+        _failures++;
+        Report($"{reason}。{delay / 1000.0:0.#} 秒後に再接続します（{_failures} 回目の失敗）");
+        Wait(token, delay);
+    }
+
+    private void Report(string message)
+    {
+        Log(message);
+        StatusChanged?.Invoke(this, message);
+    }
+
+    private static readonly object LogLock = new();
+
+    /// <summary>ログファイルに 1 行書く（書けなくても無視する）。</summary>
+    public static void Log(string message)
+    {
+        try
+        {
+            lock (LogLock)
+            {
+                Directory.CreateDirectory(LogDirectory);
+                string path = Path.Combine(LogDirectory, $"rtsp-{DateTime.Now:yyyyMMdd}.log");
+                File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+            }
+        }
+        catch
+        {
+        }
     }
 
     /// <summary>受け取ったフレームを 8bit 1 チャンネルにする。</summary>
@@ -172,8 +299,11 @@ public sealed class RtspGraySource : IDisposable
     {
         var cap = _capture;
         _capture = null;
-        cap?.Release();
-        cap?.Dispose();
+        if (cap == null) return;
+        long t0 = Stopwatch.GetTimestamp();
+        cap.Release();
+        cap.Dispose();
+        Log($"接続を閉じました（{(Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency:0} ms）");
     }
 
     private static void Wait(CancellationToken token, int ms)

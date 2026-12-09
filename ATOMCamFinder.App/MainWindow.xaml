@@ -8,8 +8,10 @@
         <DockPanel DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" LastChildFill="True">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="4">
                 <CheckBox x:Name="TcpCheck" Content="TCP" ToolTip="RTSP を TCP で受ける（オフなら UDP）" />
+                <CheckBox x:Name="LowLatencyCheck" Content="低遅延" ToolTip="受信のバッファを減らして遅れを縮める（つながりにくいときはオフにする）" />
                 <CheckBox x:Name="AutoConnectCheck" Content="起動時に接続" />
                 <Button x:Name="ConnectButton" Content="接続" Click="ConnectButton_Click" MinWidth="70" />
+                <Button Content="ログ" Click="OpenLog_Click" ToolTip="接続のログのフォルダを開く" />
             </StackPanel>
             <TextBlock Text="RTSP URL" Margin="8,0,6,0" />
             <TextBox x:Name="UrlBox" Margin="0,4" VerticalContentAlignment="Center" />
@@ -17,22 +19,31 @@
 
         <!-- 表示の調整 -->
         <WrapPanel DockPanel.Dock="Bottom" Background="{StaticResource PanelBrush}" Margin="0">
+            <CheckBox x:Name="StackCheck" Content="平均を表示" Checked="Stack_Changed" Unchecked="Stack_Changed" Margin="8,4,0,4"
+                      ToolTip="直近の数秒のフレームを平均してノイズを減らした画像を表示する（平均はバックグラウンドで作る）" />
+            <StackPanel Orientation="Horizontal" Margin="8,4">
+                <Slider x:Name="StackSecondsSlider" Width="100" Minimum="0.5" Maximum="3" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                        ValueChanged="StackSeconds_Changed" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Value, ElementName=StackSecondsSlider, StringFormat={}{0:0.0} 秒}" Width="44" Margin="4,0" />
+            </StackPanel>
+            <Rectangle Width="1" Fill="{StaticResource BorderBrush}" Margin="8,6" />
             <StackPanel Orientation="Horizontal" Margin="8,4">
                 <TextBlock Text="黒" Margin="0,0,4,0" />
                 <Slider x:Name="BlackSlider" Width="160" Minimum="0" Maximum="254" ValueChanged="Stretch_Changed" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding Value, ElementName=BlackSlider, StringFormat={}{0:0}}" Width="30" Margin="4,0" />
+                <TextBlock Text="{Binding Value, ElementName=BlackSlider, StringFormat={}{0:0.0}}" Width="36" Margin="4,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="8,4">
                 <TextBlock Text="白" Margin="0,0,4,0" />
                 <Slider x:Name="WhiteSlider" Width="160" Minimum="1" Maximum="255" ValueChanged="Stretch_Changed" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding Value, ElementName=WhiteSlider, StringFormat={}{0:0}}" Width="30" Margin="4,0" />
+                <TextBlock Text="{Binding Value, ElementName=WhiteSlider, StringFormat={}{0:0.0}}" Width="36" Margin="4,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="8,4">
                 <TextBlock Text="ガンマ" Margin="0,0,4,0" />
                 <Slider x:Name="GammaSlider" Width="160" Minimum="0.3" Maximum="3" ValueChanged="Stretch_Changed" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Value, ElementName=GammaSlider, StringFormat={}{0:0.00}}" Width="36" Margin="4,0" />
             </StackPanel>
-            <Button Content="リセット" Click="ResetStretch_Click" Margin="8,4" />
+            <Button Content="自動" Click="AutoStretch_Click" Margin="8,4,0,4" ToolTip="背景の明るさとばらつきから黒・白を決める" />
+            <Button Content="リセット" Click="ResetStretch_Click" Margin="4,4" />
             <CheckBox x:Name="FlipHCheck" Content="左右反転" Checked="Flip_Changed" Unchecked="Flip_Changed" Margin="12,4,0,4" />
             <CheckBox x:Name="FlipVCheck" Content="上下反転" Checked="Flip_Changed" Unchecked="Flip_Changed" Margin="12,4,0,4" />
         </WrapPanel>

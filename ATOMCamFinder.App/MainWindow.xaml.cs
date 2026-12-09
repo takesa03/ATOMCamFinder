@@ -3,35 +3,36 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using ATOMCamFinder.Core.Processing;
 using ATOMCamFinder.Core.Video;
+using OpenCvSharp;
 
 namespace ATOMCamFinder.App;
 
 /// <summary>
 /// メイン画面。プレビューの応答を最優先にする:
-/// 受信スレッドは「表示用の明るさの調整」までを行い、出来た画像を受け渡し用の枠に置くだけ。
-/// UI は描画のタイミング（CompositionTarget.Rendering）で最新の 1 枚だけを取り出して表示する。
-/// 表示が追いつかないときは古いフレームを捨てるので、遅れは溜まらない。
+/// - 受信スレッドは「生の表示なら明るさの調整」と「平均処理のキューへ渡す」だけ。
+/// - 平均は <see cref="LiveStacker"/> のスレッドで作る（遅れても受信・表示は待たない）。
+/// - UI は描画のタイミング（CompositionTarget.Rendering）で、表示中の方の最新の 1 枚だけを取り出す。
 /// </summary>
-public partial class MainWindow : Window
+public partial class MainWindow : System.Windows.Window
 {
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly DisplayStretch _stretch = new();
+    private readonly LiveStacker _stacker = new();
     private RtspGraySource? _source;
 
-    // 3 枚の受け渡し（受信スレッドが書く _back、受け渡し待ちの _ready、UI が読む _front）。
-    private readonly object _swapLock = new();
-    private byte[] _back = [];
-    private byte[] _ready = [];
-    private byte[] _front = [];
-    private int _readyWidth, _readyHeight;
-    private long _readySeq, _shownSeq;
+    private readonly FrameSlot _rawSlot = new();
+    private readonly FrameSlot _stackSlot = new();
+    private volatile bool _showStack;
+    private volatile GrayFrame? _lastRaw;
 
     private WriteableBitmap? _bitmap;
     private bool _loading = true;
 
     // 統計
-    private int _rxCount, _shownCount;
+    private int _rxCount, _shownCount, _stackCount;
+    private volatile StackOutput? _lastStack;
     private readonly Stopwatch _statsWatch = Stopwatch.StartNew();
     private string _status = "未接続";
 
@@ -42,7 +43,10 @@ public partial class MainWindow : Window
 
         UrlBox.Text = _settings.RtspUrl;
         TcpCheck.IsChecked = _settings.UseTcp;
+        LowLatencyCheck.IsChecked = _settings.LowLatency;
         AutoConnectCheck.IsChecked = _settings.AutoConnect;
+        StackCheck.IsChecked = _settings.ShowStack;
+        StackSecondsSlider.Value = _settings.StackSeconds;
         BlackSlider.Value = _settings.BlackLevel;
         WhiteSlider.Value = _settings.WhiteLevel;
         GammaSlider.Value = _settings.Gamma;
@@ -63,9 +67,12 @@ public partial class MainWindow : Window
         VersionText.Text = ver != null ? $"v{ver}" : "";
         Title = $"ATOMCamFinder {VersionText.Text}";
 
+        _stacker.OutputReady += OnStackOutput;
+
         _loading = false;
         ApplyStretch();
         ApplyFlip();
+        ApplyStackSettings();
 
         CompositionTarget.Rendering += OnRendering;
         Loaded += (_, _) =>
@@ -90,9 +97,11 @@ public partial class MainWindow : Window
 
         _settings.RtspUrl = url;
         _settings.UseTcp = TcpCheck.IsChecked == true;
+        _settings.LowLatency = LowLatencyCheck.IsChecked == true;
         _settings.Save();
 
-        _source = new RtspGraySource(url, _settings.UseTcp);
+        _stacker.Reset();
+        _source = new RtspGraySource(url, _settings.UseTcp, _settings.LowLatency);
         _source.FrameReceived += OnFrameReceived;
         _source.StatusChanged += (_, msg) => _status = msg;
         _source.Start();
@@ -100,67 +109,96 @@ public partial class MainWindow : Window
         ConnectButton.Content = "切断";
         UrlBox.IsEnabled = false;
         TcpCheck.IsEnabled = false;
+        LowLatencyCheck.IsEnabled = false;
     }
 
-    private void Disconnect()
+    private async void Disconnect()
     {
         var src = _source;
         _source = null;
-        if (src != null)
+        if (src == null) return;
+        src.FrameReceived -= OnFrameReceived;
+
+        // 前の接続を閉じ終えるまで次の接続を始めない（ATOM Cam は前の接続が残っていると断ることがある）。
+        ConnectButton.Content = "切断中…";
+        ConnectButton.IsEnabled = false;
+        _status = "切断中…";
+        try
         {
-            src.FrameReceived -= OnFrameReceived;
-            src.Dispose();
+            await src.StopAsync();
         }
+        catch
+        {
+        }
+        src.Dispose();
+
+        // 切断したら画面を消す（古い映像を今の空と見間違えないように）。
+        _stacker.Reset();
+        _rawSlot.TryTake(out _, out _, out _);
+        _stackSlot.TryTake(out _, out _, out _);
+        _lastStack = null;
+        _lastRaw = null;
+        _bitmap = null;
+        PreviewImage.Source = null;
+
         _status = "未接続";
         ConnectButton.Content = "接続";
+        ConnectButton.IsEnabled = true;
         UrlBox.IsEnabled = true;
         TcpCheck.IsEnabled = true;
+        LowLatencyCheck.IsEnabled = true;
+    }
+
+    private void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(RtspGraySource.LogDirectory);
+            Process.Start(new ProcessStartInfo("explorer.exe", RtspGraySource.LogDirectory) { UseShellExecute = true });
+        }
+        catch
+        {
+        }
     }
 
     // ---- 受信スレッド ----
 
     private void OnFrameReceived(object? sender, GrayFrame frame)
     {
-        int n = frame.Width * frame.Height;
-        if (_back.Length != n) _back = new byte[n];
-        _stretch.Apply(frame.Data, _back);
+        _lastRaw = frame;
+        _stacker.Post(frame);
 
-        lock (_swapLock)
-        {
-            (_back, _ready) = (_ready, _back);
-            _readyWidth = frame.Width;
-            _readyHeight = frame.Height;
-            _readySeq = frame.Sequence;
-        }
+        // 平均を表示している間は、生のフレームの明るさの調整を省く。
+        if (!_showStack)
+            _rawSlot.Publish(frame.Width, frame.Height, dst => _stretch.Apply(frame.Data, dst));
 
         Interlocked.Increment(ref _rxCount);
+    }
+
+    // ---- 平均処理のスレッド ----
+
+    private void OnStackOutput(object? sender, StackOutput output)
+    {
+        _lastStack = output;
+        _stackSlot.Publish(output.Width, output.Height, output.Display);
+        Interlocked.Increment(ref _stackCount);
     }
 
     // ---- UI（描画のタイミング） ----
 
     private void OnRendering(object? sender, EventArgs e)
     {
-        int w, h;
-        long seq;
-        lock (_swapLock)
+        var slot = _showStack ? _stackSlot : _rawSlot;
+        if (slot.TryTake(out var data, out int w, out int h))
         {
-            if (_readySeq == _shownSeq) { UpdateStats(); return; }
-            (_front, _ready) = (_ready, _front);
-            w = _readyWidth;
-            h = _readyHeight;
-            seq = _readySeq;
+            if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
+            {
+                _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Gray8, null);
+                PreviewImage.Source = _bitmap;
+            }
+            _bitmap.WritePixels(new Int32Rect(0, 0, w, h), data, w, 0);
+            _shownCount++;
         }
-        _shownSeq = seq;
-
-        if (_front.Length < w * h) { UpdateStats(); return; }
-
-        if (_bitmap == null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
-        {
-            _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Gray8, null);
-            PreviewImage.Source = _bitmap;
-        }
-        _bitmap.WritePixels(new Int32Rect(0, 0, w, h), _front, w, 0);
-        _shownCount++;
         UpdateStats();
     }
 
@@ -170,19 +208,47 @@ public partial class MainWindow : Window
         if (sec < 1.0) return;
 
         int rx = Interlocked.Exchange(ref _rxCount, 0);
+        int stacks = Interlocked.Exchange(ref _stackCount, 0);
         int shown = _shownCount;
         _shownCount = 0;
         _statsWatch.Restart();
 
-        string luma = _source?.LumaDirect switch
+        StatusText.Text = _status;
+        if (_source == null)
+        {
+            StatsText.Text = "";
+            return;
+        }
+
+        string luma = _source.LumaDirect switch
         {
             true => "輝度を直接受信",
             false => "BGR→Gray 変換",
             _ => "",
         };
-        string size = _bitmap != null ? $"{_bitmap.PixelWidth}×{_bitmap.PixelHeight}" : "";
-        StatsText.Text = _source == null ? "" : $"{size}  受信 {rx / sec:0.0} fps  表示 {shown / sec:0.0} fps  {luma}";
-        StatusText.Text = _status;
+        string size = _source.Width > 0 ? $"{_source.Width}×{_source.Height}" : "";
+        var st = _lastStack;
+        string stack = st != null
+            ? $"平均 {st.Seconds:0.0} 秒・{st.FrameCount} 枚（{stacks / sec:0.0} 回/秒, {st.ProcessMs:0} ms）"
+            : "平均 準備中";
+        StatsText.Text = $"{size}  受信 {rx / sec:0.0} fps  表示 {shown / sec:0.0} fps  {stack}  {luma}";
+    }
+
+    // ---- 平均 ----
+
+    private void Stack_Changed(object sender, RoutedEventArgs e) => ApplyStackSettings();
+
+    private void StackSeconds_Changed(object sender, RoutedPropertyChangedEventArgs<double> e) => ApplyStackSettings();
+
+    private void ApplyStackSettings()
+    {
+        if (_loading) return;
+        _settings.ShowStack = StackCheck.IsChecked == true;
+        _settings.StackSeconds = StackSecondsSlider.Value;
+        _showStack = _settings.ShowStack;
+        _stacker.WindowSeconds = _settings.StackSeconds;
+        // 切り替えた直後も今の画像が出るように
+        _stacker.SetStretch(BlackSlider.Value, WhiteSlider.Value, GammaSlider.Value);
     }
 
     // ---- 表示の調整 ----
@@ -192,17 +258,42 @@ public partial class MainWindow : Window
     private void ApplyStretch()
     {
         if (_loading) return;
-        int black = (int)BlackSlider.Value;
-        int white = (int)WhiteSlider.Value;
-        if (white <= black)
+        double black = BlackSlider.Value;
+        double white = WhiteSlider.Value;
+        if (white <= black + 0.1)
         {
-            white = black + 1;
+            white = Math.Min(255, black + 0.1);
+            _loading = true;
             WhiteSlider.Value = white;
+            _loading = false;
         }
         _stretch.Set(black, white, GammaSlider.Value);
+        _stacker.SetStretch(black, white, GammaSlider.Value);
         _settings.BlackLevel = black;
         _settings.WhiteLevel = white;
         _settings.Gamma = GammaSlider.Value;
+    }
+
+    private void AutoStretch_Click(object sender, RoutedEventArgs e)
+    {
+        (double Black, double White)? levels = null;
+        if (_showStack)
+        {
+            using var avg = _stacker.GetLatestAverage(out _, out _);
+            if (avg != null) levels = AutoStretch.Compute(avg);
+        }
+        if (levels == null && _lastRaw is { } raw)
+        {
+            using var m = Mat.FromPixelData(raw.Height, raw.Width, MatType.CV_8UC1, raw.Data);
+            levels = AutoStretch.Compute(m);
+        }
+        if (levels is not { } lv) return;
+
+        _loading = true;
+        BlackSlider.Value = lv.Black;
+        WhiteSlider.Value = lv.White;
+        _loading = false;
+        ApplyStretch();
     }
 
     private void ResetStretch_Click(object sender, RoutedEventArgs e)
@@ -231,13 +322,23 @@ public partial class MainWindow : Window
     private void OnClosing()
     {
         CompositionTarget.Rendering -= OnRendering;
-        Disconnect();
+        // 終了時は閉じ終わるまで待つ（接続を残したまま終わらないように）。
+        var src = _source;
+        _source = null;
+        if (src != null)
+        {
+            src.FrameReceived -= OnFrameReceived;
+            Hide();
+            src.Dispose();
+        }
+        _stacker.Dispose();
 
         _settings.AutoConnect = AutoConnectCheck.IsChecked == true;
         _settings.UseTcp = TcpCheck.IsChecked == true;
+        _settings.LowLatency = LowLatencyCheck.IsChecked == true;
         _settings.RtspUrl = UrlBox.Text.Trim();
         _settings.WindowMaximized = WindowState == WindowState.Maximized;
-        var b = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        var b = WindowState == WindowState.Normal ? new System.Windows.Rect(Left, Top, Width, Height) : RestoreBounds;
         _settings.WindowLeft = b.Left;
         _settings.WindowTop = b.Top;
         _settings.WindowWidth = b.Width;

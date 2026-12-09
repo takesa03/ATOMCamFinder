@@ -7,11 +7,15 @@ namespace ATOMCamFinder.App;
 public sealed class AppSettings
 {
     public string RtspUrl { get; set; } = "rtsp://atomcam.local:8554/video0_unicast";
-    public bool UseTcp { get; set; } = true;
+    public bool UseTcp { get; set; }
     public bool AutoConnect { get; set; }
+    public bool LowLatency { get; set; }
 
-    public int BlackLevel { get; set; } = 0;
-    public int WhiteLevel { get; set; } = 255;
+    public bool ShowStack { get; set; } = true;
+    public double StackSeconds { get; set; } = 1.5;
+
+    public double BlackLevel { get; set; } = 0;
+    public double WhiteLevel { get; set; } = 255;
     public double Gamma { get; set; } = 1.0;
     public bool FlipHorizontal { get; set; }
     public bool FlipVertical { get; set; }

@@ -8,7 +8,7 @@ public sealed class DisplayStretch
 {
     private volatile byte[] _lut = Build(0, 255, 1.0);
 
-    public void Set(int black, int white, double gamma)
+    public void Set(double black, double white, double gamma)
     {
         _lut = Build(black, white, gamma);
     }
@@ -21,10 +21,10 @@ public sealed class DisplayStretch
         for (int i = 0; i < n; i++) dst[i] = lut[src[i]];
     }
 
-    private static byte[] Build(int black, int white, double gamma)
+    private static byte[] Build(double black, double white, double gamma)
     {
-        black = Math.Clamp(black, 0, 254);
-        white = Math.Clamp(white, black + 1, 255);
+        black = Math.Clamp(black, 0, 254.9);
+        white = Math.Clamp(white, black + 0.1, 255);
         gamma = Math.Clamp(gamma, 0.1, 5.0);
         var lut = new byte[256];
         double range = white - black;
