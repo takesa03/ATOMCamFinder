@@ -17,7 +17,6 @@ public sealed class AppSettings
 
     public bool ShowStack { get; set; } = true;
     public double StackSeconds { get; set; } = 1.5;
-    public bool AlignStack { get; set; } = true;
     public bool RawWhileMoving { get; set; } = true;
 
     // ---- ファインダー ----
@@ -35,6 +34,8 @@ public sealed class AppSettings
 
     public bool ShowFov { get; set; } = true;
     public bool ShowZoom { get; set; } = true;
+    /// <summary>クリックしたとき近くの星に吸着する（昼間に鉄塔などで合わせるときはオフ）。</summary>
+    public bool SnapToStar { get; set; } = true;
     public double ZoomFactor { get; set; } = 4;
     public bool ZoomUsesStack { get; set; } = true;
 

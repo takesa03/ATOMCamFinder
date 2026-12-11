@@ -24,6 +24,7 @@ public partial class OpticsWindow : Window
         AtomArcminPerPixel = atomArcminPerPixel;
 
         _loading = true;
+        LoadEquipment();
         AtomScaleBox.Text = Format(atomArcminPerPixel);
         RefreshList(Math.Clamp(selected, 0, Presets.Count - 1));
         _loading = false;
@@ -61,8 +62,81 @@ public partial class OpticsWindow : Window
         EpFocalBox.Text = Format(p.EyepieceFocalMm);
         AfovBox.Text = Format(p.ApparentFovDeg);
         RotationBox.Text = Format(p.RotationDeg);
+        // 値が一覧の機材と同じなら、その機材を選んだ状態にする
+        ScopeCombo.SelectedItem = _equipment.Scopes.FirstOrDefault(s => Math.Abs(s.FocalLengthMm - p.FocalLengthMm) < 0.05);
+        CameraCombo.SelectedItem = _equipment.Cameras.FirstOrDefault(c =>
+            Math.Abs(c.SensorWidthMm - p.SensorWidthMm) < 0.005 && Math.Abs(c.SensorHeightMm - p.SensorHeightMm) < 0.005);
         _loading = false;
         UpdateView();
+    }
+
+    // ---- 所有機材の一覧 ----
+
+    private EquipmentCatalog _equipment = new();
+
+    private void LoadEquipment()
+    {
+        _equipment = EquipmentCatalog.Load();
+        ScopeCombo.ItemsSource = _equipment.Scopes;
+        CameraCombo.ItemsSource = _equipment.Cameras;
+    }
+
+    private void ScopeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading || ScopeCombo.SelectedItem is not ScopeItem s) return;
+        FocalBox.Text = Format(s.FocalLengthMm);   // Field_Changed で反映される
+        UpdateAutoName();
+    }
+
+    private void CameraCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading || CameraCombo.SelectedItem is not CameraItem c) return;
+        bool old = _loading;
+        _loading = true;
+        SensorWBox.Text = Format(c.SensorWidthMm);
+        _loading = old;
+        SensorHBox.Text = Format(c.SensorHeightMm);
+        UpdateAutoName();
+    }
+
+    /// <summary>名前を「鏡筒 + カメラ」にする（名前を自分で付けたときは変えない）。</summary>
+    private void UpdateAutoName()
+    {
+        if (Current is not { } p) return;
+        string current = NameBox.Text.Trim();
+        bool auto = current.Length == 0 || current == "名前なし" || current == _lastAutoName
+                    || current == new OpticsPreset().Name || current == "400mm + APS-C";
+        if (!auto) return;
+        string scope = (ScopeCombo.SelectedItem as ScopeItem)?.Name ?? $"{p.FocalLengthMm:0}mm";
+        string cam = p.Kind == OpticsKind.Camera
+            ? StripNote((CameraCombo.SelectedItem as CameraItem)?.Name ?? $"{p.SensorWidthMm:0.#}×{p.SensorHeightMm:0.#}mm")
+            : $"{p.EyepieceFocalMm:0.#}mm アイピース";
+        _lastAutoName = $"{scope} + {cam}";
+        NameBox.Text = _lastAutoName;
+    }
+
+    private string _lastAutoName = "";
+
+    /// <summary>「SONY α7S（フルサイズ）」の括弧の補足を取る。</summary>
+    private static string StripNote(string name)
+    {
+        int i = name.IndexOf('（');
+        return i > 0 ? name[..i] : name;
+    }
+
+    private void EditEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        _equipment.Save();   // 無ければ作る
+        try { System.Diagnostics.Process.Start("notepad.exe", $"\"{EquipmentCatalog.FilePath}\""); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "機材の一覧"); }
+    }
+
+    private void ReloadEquipment_Click(object sender, RoutedEventArgs e)
+    {
+        _loading = true;
+        LoadEquipment();
+        _loading = false;
+        LoadFields();
     }
 
     private void Field_Changed(object sender, RoutedEventArgs e)

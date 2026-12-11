@@ -54,6 +54,9 @@ public sealed class StarState
     public bool Confirmed { get; init; }
     public double Snr { get; init; }
 
+    /// <summary>星に吸着した（false ならクリックした点そのもの。昼間の鉄塔など、画面の動きだけで追う）。</summary>
+    public bool Snapped { get; init; }
+
     /// <summary>選ぼうとしたが、近くに星が見つからなかった。</summary>
     public bool NotFound { get; init; }
 }
@@ -123,7 +126,8 @@ public sealed class LiveStacker : IDisposable
     private const int StarSearchRadius = 30;   // クリックした位置から探す半径
     private const int StarRefineRadius = 10;   // 追跡中に重心を取り直す半径
     private readonly object _starLock = new();
-    private (double X, double Y)? _starRequest;
+    private (double X, double Y, bool Snap)? _starRequest;
+    private bool _starSnap = true;
     private bool _starClearRequest;
     private bool _starActive;
     private double _starAnchorX, _starAnchorY;     // 最後に確かめた位置
@@ -169,9 +173,10 @@ public sealed class LiveStacker : IDisposable
     public StarState Star => _starState;
 
     /// <summary>この位置（今の画面の画素）の近くの星を選ぶ（次のフレームで探す）。</summary>
-    public void SelectStar(double x, double y)
+    /// <param name="snap">true なら近くの星の重心に吸着する。false ならこの点をそのまま目標にし、画面の動きだけで追う。</param>
+    public void SelectStar(double x, double y, bool snap = true)
     {
-        lock (_starLock) { _starRequest = (x, y); _starClearRequest = false; }
+        lock (_starLock) { _starRequest = (x, y, snap); _starClearRequest = false; }
     }
 
     /// <summary>星の選択をやめる。</summary>
@@ -315,7 +320,7 @@ public sealed class LiveStacker : IDisposable
     /// <summary>星の選択の要求を処理し、選んだ星の今の位置を画面の動きから求める。</summary>
     private void UpdateStar(Mat frame)
     {
-        (double X, double Y)? request;
+        (double X, double Y, bool Snap)? request;
         bool clear;
         lock (_starLock)
         {
@@ -331,7 +336,19 @@ public sealed class LiveStacker : IDisposable
             _starNotFound = false;
         }
 
-        if (request is { } r)
+        if (request is { Snap: false } p)
+        {
+            _starActive = true;
+            _starSnap = false;
+            _starNotFound = false;
+            _starAnchorX = p.X;
+            _starAnchorY = p.Y;
+            _starAnchorTotX = TotX;
+            _starAnchorTotY = TotY;
+            _starSnr = 0;
+            _starMisses = 0;
+        }
+        else if (request is { } r)
         {
             // ノイズの少ない平均画像で探す（無ければこのフレーム）。平均画像は出したときの位置なので、その後の動きを戻す。
             StarSpot? spot = null;
@@ -349,6 +366,7 @@ public sealed class LiveStacker : IDisposable
             if (spot is { } found)
             {
                 _starActive = true;
+                _starSnap = true;
                 _starNotFound = false;
                 _starAnchorX = found.X;
                 _starAnchorY = found.Y;
@@ -370,7 +388,7 @@ public sealed class LiveStacker : IDisposable
     /// <summary>平均画像ができたときに、選んだ星の重心を取り直す（画面の動きの予測のずれを直す）。</summary>
     private void RefineStar(Mat avgCurrent)
     {
-        if (!_starActive) return;
+        if (!_starActive || !_starSnap) return;
         double px = _starAnchorX + (TotX - _starAnchorTotX);
         double py = _starAnchorY + (TotY - _starAnchorTotY);
         if (StarCentroid.Find(avgCurrent, px, py, StarRefineRadius, 4) is { } s)
@@ -400,7 +418,8 @@ public sealed class LiveStacker : IDisposable
             Active = true,
             X = _starAnchorX + (TotX - _starAnchorTotX),
             Y = _starAnchorY + (TotY - _starAnchorTotY),
-            Confirmed = _starMisses < 4,
+            Confirmed = !_starSnap || _starMisses < 4,
+            Snapped = _starSnap,
             Snr = _starSnr,
         };
     }

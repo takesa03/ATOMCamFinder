@@ -50,7 +50,6 @@ public partial class MainWindow : System.Windows.Window
         AutoConnectCheck.IsChecked = _settings.AutoConnect;
         StackCheck.IsChecked = _settings.ShowStack;
         StackSecondsSlider.Value = _settings.StackSeconds;
-        AlignCheck.IsChecked = _settings.AlignStack;
         RawWhileMovingCheck.IsChecked = _settings.RawWhileMoving;
         BlackSlider.Value = _settings.BlackLevel;
         WhiteSlider.Value = _settings.WhiteLevel;
@@ -300,11 +299,10 @@ public partial class MainWindow : System.Windows.Window
         if (_loading) return;
         _settings.ShowStack = StackCheck.IsChecked == true;
         _settings.StackSeconds = StackSecondsSlider.Value;
-        _settings.AlignStack = AlignCheck.IsChecked == true;
         _settings.RawWhileMoving = RawWhileMovingCheck.IsChecked == true;
         _showStack = _settings.ShowStack;
         _rawWhileMoving = _settings.RawWhileMoving;
-        _stacker.AlignEnabled = _settings.AlignStack;
+        _stacker.AlignEnabled = true;   // 位置合わせは常にオン（オフにする利点がないため）
         _stacker.WindowSeconds = _settings.StackSeconds;
         // 切り替えた直後も今の画像が出るように
         _stacker.SetStretch(BlackSlider.Value, WhiteSlider.Value, GammaSlider.Value);

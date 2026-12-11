@@ -48,6 +48,7 @@ public partial class MainWindow
 
     private void InitFinder()
     {
+        SnapCheck.IsChecked = _settings.SnapToStar;
         ShowFovCheck.IsChecked = _settings.ShowFov;
         ShowZoomCheck.IsChecked = _settings.ShowZoom;
         ZoomSlider.Value = _settings.ZoomFactor;
@@ -174,7 +175,7 @@ public partial class MainWindow
         if (_source == null || PreviewImage.Source == null) return;
         var pos = e.GetPosition(SceneGrid);   // 反転・拡大を戻した、映像の画素の位置
         if (pos.X < 0 || pos.Y < 0 || pos.X >= SceneGrid.Width || pos.Y >= SceneGrid.Height) return;
-        _stacker.SelectStar(pos.X, pos.Y);
+        _stacker.SelectStar(pos.X, pos.Y, SnapNow);
     }
 
     private void Zoom_MouseDown(object sender, MouseButtonEventArgs e)
@@ -185,7 +186,17 @@ public partial class MainWindow
         if (pos.X < 0 || pos.Y < 0 || pos.X >= ZoomGrid.Width || pos.Y >= ZoomGrid.Height) return;
         double zoom = Math.Max(1, _settings.ZoomFactor);
         var t = TargetPoint;
-        _stacker.SelectStar(t.X + (pos.X - ZoomGrid.Width / 2) / zoom, t.Y + (pos.Y - ZoomGrid.Height / 2) / zoom);
+        _stacker.SelectStar(t.X + (pos.X - ZoomGrid.Width / 2) / zoom, t.Y + (pos.Y - ZoomGrid.Height / 2) / zoom, SnapNow);
+    }
+
+    /// <summary>この1回のクリックで星に吸着するか（Shift を押していれば設定の逆）。</summary>
+    private bool SnapNow => _settings.SnapToStar ^ ((Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+
+    private void Snap_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.SnapToStar = SnapCheck.IsChecked == true;
+        _settings.Save();
     }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)
@@ -253,7 +264,7 @@ public partial class MainWindow
         if (!star.Active)
         {
             _starMark.Visibility = _starLine!.Visibility = _zoomStarMark!.Visibility = Visibility.Collapsed;
-            _starInfo = star.NotFound ? "クリックした近くに星が見つかりません" : "";
+            _starInfo = star.NotFound ? "クリックした近くに星が見つかりません（鉄塔などで合わせるときは「星に吸着」をオフ）" : "";
             return;
         }
 
@@ -290,7 +301,8 @@ public partial class MainWindow
         double dxp = t.X - star.X, dyp = t.Y - star.Y;
         double distArcmin = Math.Sqrt(dxp * dxp + dyp * dyp) * _settings.AtomArcminPerPixel;
         _starInfo = $"星→中心 {FovGeometry.FormatAngle(distArcmin / 60)}（{Math.Sqrt(dxp * dxp + dyp * dyp):0.0} 画素）"
-                    + (star.Confirmed ? $"  S/N {star.Snr:0}" : "  星を見失っています（動きから予測中）");
+                    + (!star.Snapped ? "  目標の点（吸着なし、画面の動きで追跡）"
+                       : star.Confirmed ? $"  S/N {star.Snr:0}" : "  星を見失っています（動きから予測中）");
     }
 
     private string _starInfo = "";

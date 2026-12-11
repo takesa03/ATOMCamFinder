@@ -1,7 +1,7 @@
 <Window x:Class="ATOMCamFinder.App.OpticsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="鏡筒・カメラ" Icon="AppIcon.ico" Width="620" Height="440" ResizeMode="NoResize"
+        Title="鏡筒・カメラ" Icon="AppIcon.ico" Width="920" Height="440" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
     <Window.Resources>
         <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -16,10 +16,17 @@
     </Window.Resources>
     <DockPanel Margin="10">
         <!-- OK / キャンセル -->
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="OK" IsDefault="True" MinWidth="80" Click="Ok_Click" />
-            <Button Content="キャンセル" IsCancel="True" MinWidth="80" />
-        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="OK" IsDefault="True" MinWidth="80" Click="Ok_Click" />
+                <Button Content="キャンセル" IsCancel="True" MinWidth="80" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <Button Content="機材の一覧を編集…" Click="EditEquipment_Click"
+                        ToolTip="鏡筒とカメラの一覧（equipment.json）をメモ帳で開く。保存したら「読み直す」を押す" />
+                <Button Content="読み直す" Click="ReloadEquipment_Click" Margin="4,4,0,4" />
+            </StackPanel>
+        </DockPanel>
 
         <!-- ATOM Cam -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,8,0,0">
@@ -71,14 +78,20 @@
             </StackPanel>
 
             <TextBlock Grid.Row="2" Text="鏡筒の焦点距離 (mm)" Style="{StaticResource Label}" />
-            <TextBox Grid.Row="2" Grid.Column="1" x:Name="FocalBox" Style="{StaticResource Field}" TextChanged="Field_Changed"
-                     ToolTip="レデューサー・エクステンダーを含めた実効の焦点距離" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                <TextBox x:Name="FocalBox" Style="{StaticResource Field}" TextChanged="Field_Changed"
+                         ToolTip="レデューサー・エクステンダーを含めた実効の焦点距離" />
+                <ComboBox x:Name="ScopeCombo" Width="330" Margin="12,3,0,3" SelectionChanged="ScopeCombo_SelectionChanged"
+                          ToolTip="所有している鏡筒から選ぶと、焦点距離が入る" />
+            </StackPanel>
 
             <TextBlock Grid.Row="3" x:Name="SensorLabel" Text="センサー 幅×高さ (mm)" Style="{StaticResource Label}" />
             <StackPanel Grid.Row="3" Grid.Column="1" x:Name="SensorPanel" Orientation="Horizontal">
                 <TextBox x:Name="SensorWBox" Style="{StaticResource Field}" Width="70" TextChanged="Field_Changed" />
                 <TextBlock Text="×" Margin="6,0" />
                 <TextBox x:Name="SensorHBox" Style="{StaticResource Field}" Width="70" TextChanged="Field_Changed" />
+                <ComboBox x:Name="CameraCombo" Width="330" Margin="12,3,0,3" SelectionChanged="CameraCombo_SelectionChanged"
+                          ToolTip="所有しているカメラから選ぶと、センサーの大きさが入る" />
             </StackPanel>
 
             <TextBlock Grid.Row="4" x:Name="EpLabel" Text="アイピース (mm)" Style="{StaticResource Label}" />
