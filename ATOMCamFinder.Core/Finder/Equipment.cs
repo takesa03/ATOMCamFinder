@@ -28,8 +28,7 @@ public sealed class EquipmentCatalog
     public List<ScopeItem> Scopes { get; set; } = [];
     public List<CameraItem> Cameras { get; set; } = [];
 
-    public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ATOMCamFinder", "equipment.json");
+    public static string FilePath => AppPaths.EquipmentFile;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

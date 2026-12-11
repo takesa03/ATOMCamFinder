@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace ATOMCamFinder.App;
 
-/// <summary>設定（%APPDATA%\ATOMCamFinder\settings.json）。</summary>
+/// <summary>設定（exe と同じフォルダの settings.json、プロファイル指定時は settings.名前.json）。</summary>
 public sealed class AppSettings
 {
     public string RtspUrl { get; set; } = "rtsp://atomcam.local:8554/video0_unicast";
@@ -59,8 +59,7 @@ public sealed class AppSettings
     public double WindowHeight { get; set; } = 800;
     public bool WindowMaximized { get; set; }
 
-    private static string FilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ATOMCamFinder", "settings.json");
+    private static string FilePath => ATOMCamFinder.Core.AppPaths.SettingsFile;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

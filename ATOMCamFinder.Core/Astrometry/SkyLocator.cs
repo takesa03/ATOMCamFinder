@@ -72,7 +72,7 @@ public sealed record SkyLocateResult
 public static class SkyLocator
 {
     /// <summary>平均画像を書き出す場所（毎回上書き）。</summary>
-    public static string StackImagePath => Path.Combine(Path.GetTempPath(), "ATOMCamFinder", "sky", "stack.fits");
+    public static string StackImagePath => Path.Combine(AppPaths.TempDirectory, "sky", "stack.fits");
 
     /// <summary>解の確かめに使う、名前のある恒星の数（明るい順）。</summary>
     private const int CheckStars = 40;

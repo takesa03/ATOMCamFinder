@@ -69,7 +69,9 @@ public partial class MainWindow : System.Windows.Window
 
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
         VersionText.Text = ver != null ? $"v{ver}" : "";
-        Title = $"ATOMCamFinder {VersionText.Text}";
+        Title = ATOMCamFinder.Core.AppPaths.Profile.Length == 0
+            ? $"ATOMCamFinder {VersionText.Text}"
+            : $"ATOMCamFinder [{ATOMCamFinder.Core.AppPaths.Profile}] {VersionText.Text}";
 
         _stacker.OutputReady += OnStackOutput;
 

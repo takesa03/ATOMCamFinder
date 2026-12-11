@@ -5,3 +5,7 @@ obj/
 publish/
 publish.zip
 temp/
+
+# 手元での試用フォルダ
+test/
+

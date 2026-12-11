@@ -51,9 +51,8 @@ public sealed class RtspGraySource : IDisposable
         _lowLatency = lowLatency;
     }
 
-    /// <summary>ログのフォルダ（%APPDATA%\ATOMCamFinder\logs、ファイルは rtsp-日付.log）。</summary>
-    public static string LogDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ATOMCamFinder", "logs");
+    /// <summary>ログのフォルダ（exe 横の logs、プロファイル指定時は logs\名前。ファイルは rtsp-日付.log）。</summary>
+    public static string LogDirectory => AppPaths.LogDirectory;
 
     public bool IsRunning => _task is { IsCompleted: false };
     public int Width { get; private set; }

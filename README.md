@@ -48,8 +48,25 @@ ATOM Cam2（atomcam_tools の RTSP）を望遠鏡に載せて、広角のファ�
 
 ## 設定とログ
 
-- 設定：`%APPDATA%\ATOMCamFinder\settings.json`
-- RTSP のログ：`%APPDATA%\ATOMCamFinder\logs\`（「ログ」ボタンで開きます）
+設定などは exe と同じフォルダに保存します（書き込みのできるフォルダに置いてください）。
+
+- 設定：`settings.json`
+- 鏡筒・カメラの一覧：`equipment.json`
+- RTSP のログ：`logs\`（「ログ」ボタンで開きます）
+
+以前の版（`%APPDATA%\ATOMCamFinder\`）の設定と機材一覧は、初回の起動時に写して引き継ぎます。
+
+### 2台のカメラを使う（プロファイル）
+
+`--profile 名前` を付けて起動すると、設定・ログ・一時ファイルをその名前で分けます。同じ exe を2つ起動して、別々のカメラを扱えます。機材一覧は共有です。
+
+```powershell
+.\ATOMCamFinder.exe --profile cam2
+```
+
+- 設定：`settings.cam2.json`、ログ：`logs\cam2\`
+- ウィンドウのタイトルに `[cam2]` と表示します
+- ショートカットの「リンク先」の末尾に ` --profile cam2` を書き足すと便利です
 
 ## ビルド
 

@@ -145,7 +145,7 @@ public sealed class AstapSolver
 
     private async Task<SolveResult> SolveOnceAsync(string imagePath, int width, int height, double? fovHeightDeg, int maxStars, string? db, CancellationToken token)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), "ATOMCamFinder", "astap", Guid.NewGuid().ToString("N"));
+        var tmp = Path.Combine(AppPaths.TempDirectory, "astap", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
         var outBase = Path.Combine(tmp, "solve");
         try
