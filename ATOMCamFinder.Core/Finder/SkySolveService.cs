@@ -100,9 +100,10 @@ public sealed class SkySolveService : IDisposable
 
         while (!token.IsCancellationRequested)
         {
+            bool attempted = true;
             try
             {
-                await SolveOnce(token);
+                attempted = await SolveOnce(token);
             }
             catch (OperationCanceledException) { return; }
             catch (Exception ex)
@@ -114,12 +115,15 @@ public sealed class SkySolveService : IDisposable
                 Busy = false;
             }
 
-            try { await _wake.WaitAsync(TimeSpan.FromSeconds(Math.Max(3, IntervalSeconds)), token); }
+            // 平均画像がまだ無くて解かなかったときは、間隔を待たずに少し後でもう一度試す
+            double wait = attempted ? Math.Max(3, IntervalSeconds) : 2;
+            try { await _wake.WaitAsync(TimeSpan.FromSeconds(wait), token); }
             catch (OperationCanceledException) { return; }
         }
     }
 
-    private async Task SolveOnce(CancellationToken token)
+    /// <returns>解いたか（平均画像が無くて解かなかったときは false）。</returns>
+    private async Task<bool> SolveOnce(CancellationToken token)
     {
         // 動かしている間は、止まるまで待つ（最大 30 秒）
         var waited = Stopwatch.StartNew();
@@ -133,7 +137,7 @@ public sealed class SkySolveService : IDisposable
         if (avg == null || count < 5)
         {
             StatusChanged?.Invoke("位置の特定: 平均画像を待っています");
-            return;
+            return false;
         }
 
         Busy = true;
@@ -160,6 +164,7 @@ public sealed class SkySolveService : IDisposable
         StatusChanged?.Invoke(result.Success
             ? $"位置の特定: 成功（{sw.Elapsed.TotalSeconds:0.0} 秒、星 {result.StarCount} 個）"
             : $"位置の特定: {result.Message}");
+        return true;
     }
 
     public void Dispose()

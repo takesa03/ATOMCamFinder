@@ -7,7 +7,9 @@
         <!-- 接続 -->
         <DockPanel DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" LastChildFill="True">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="4">
-                <CheckBox x:Name="TcpCheck" Content="TCP" ToolTip="RTSP を TCP で受ける（オフなら UDP）" />
+                <CheckBox x:Name="FfmpegCheck" Content="ffmpeg" ToolTip="外部の ffmpeg.exe で受信する（新しい FFmpeg のほうが安定してつながる。見つからなければ内蔵の方式で受信）" />
+                <Button Content="…" Click="FfmpegPath_Click" Padding="6,0" Margin="2,4,8,4" ToolTip="ffmpeg.exe の場所を選ぶ（キャンセルで自動で探す）" />
+                <CheckBox x:Name="TcpCheck" Content="TCP" ToolTip="RTSP を TCP で受ける（オフなら UDP）。インターネット越しは TCP にする" />
                 <CheckBox x:Name="LowLatencyCheck" Content="低遅延" ToolTip="受信のバッファを減らして遅れを縮める（つながりにくいときはオフにする）" />
                 <CheckBox x:Name="AutoConnectCheck" Content="起動時に接続" />
                 <Button x:Name="ConnectButton" Content="接続" Click="ConnectButton_Click" MinWidth="70" />

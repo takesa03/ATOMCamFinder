@@ -45,6 +45,7 @@ public partial class MainWindow : System.Windows.Window
 
         UrlBox.Text = _settings.RtspUrl;
         TcpCheck.IsChecked = _settings.UseTcp;
+        FfmpegCheck.IsChecked = _settings.UseFfmpeg;
         LowLatencyCheck.IsChecked = _settings.LowLatency;
         AutoConnectCheck.IsChecked = _settings.AutoConnect;
         StackCheck.IsChecked = _settings.ShowStack;
@@ -105,11 +106,20 @@ public partial class MainWindow : System.Windows.Window
 
         _settings.RtspUrl = url;
         _settings.UseTcp = TcpCheck.IsChecked == true;
+        _settings.UseFfmpeg = FfmpegCheck.IsChecked == true;
         _settings.LowLatency = LowLatencyCheck.IsChecked == true;
+        _settings.UseFfmpeg = FfmpegCheck.IsChecked == true;
         _settings.Save();
 
+        string? ffmpeg = null;
+        if (_settings.UseFfmpeg)
+        {
+            ffmpeg = FfmpegLocator.Locate(_settings.FfmpegPath);
+            if (ffmpeg == null) RtspGraySource.Log("ffmpeg.exe が見つからないので、内蔵の方式（OpenCV）で受信します");
+        }
+
         _stacker.Reset();
-        _source = new RtspGraySource(url, _settings.UseTcp, _settings.LowLatency);
+        _source = new RtspGraySource(url, _settings.UseTcp, _settings.LowLatency, ffmpeg);
         _source.FrameReceived += OnFrameReceived;
         _source.StatusChanged += (_, msg) => _status = msg;
         _source.Start();
@@ -118,6 +128,7 @@ public partial class MainWindow : System.Windows.Window
         ConnectButton.Content = "切断";
         UrlBox.IsEnabled = false;
         TcpCheck.IsEnabled = false;
+        FfmpegCheck.IsEnabled = false;
         LowLatencyCheck.IsEnabled = false;
     }
 
@@ -160,6 +171,7 @@ public partial class MainWindow : System.Windows.Window
         ConnectButton.IsEnabled = true;
         UrlBox.IsEnabled = true;
         TcpCheck.IsEnabled = true;
+        FfmpegCheck.IsEnabled = true;
         LowLatencyCheck.IsEnabled = true;
     }
 
@@ -260,7 +272,7 @@ public partial class MainWindow : System.Windows.Window
             return;
         }
 
-        string luma = _source.LumaDirect switch
+        string luma = _source.UsesFfmpeg ? "ffmpeg で受信" : _source.LumaDirect switch
         {
             true => "輝度を直接受信",
             false => "BGR→Gray 変換",

@@ -8,6 +8,10 @@ public sealed class AppSettings
 {
     public string RtspUrl { get; set; } = "rtsp://atomcam.local:8554/video0_unicast";
     public bool UseTcp { get; set; }
+    /// <summary>外部の ffmpeg.exe で受信する（見つからなければ OpenCV で受信）。</summary>
+    public bool UseFfmpeg { get; set; } = true;
+    /// <summary>ffmpeg.exe の場所。空ならアプリのフォルダ・PATH・winget の場所から探す。</summary>
+    public string FfmpegPath { get; set; } = "";
     public bool AutoConnect { get; set; }
     public bool LowLatency { get; set; }
 

@@ -30,6 +30,8 @@ public sealed class RtspGraySource : IDisposable
     private readonly bool _lowLatency;
     private int _failures;
     private VideoCapture? _capture;
+    private FfmpegGrayReader? _ffmpeg;
+    private readonly string? _ffmpegPath;
     private CancellationTokenSource? _cts;
     private Task? _task;
     private long _sequence;
@@ -40,8 +42,10 @@ public sealed class RtspGraySource : IDisposable
     public event EventHandler<string>? StatusChanged;
 
     /// <param name="lowLatency">FFmpeg のバッファを減らして遅延を縮める（回線が不安定だとつながりにくくなることがある）。</param>
-    public RtspGraySource(string url, bool useTcp, bool lowLatency)
+    /// <param name="ffmpegPath">外部の ffmpeg.exe で受信するときの場所。null なら OpenCV（同梱の FFmpeg 4.4）で受信する。</param>
+    public RtspGraySource(string url, bool useTcp, bool lowLatency, string? ffmpegPath = null)
     {
+        _ffmpegPath = ffmpegPath;
         _url = url;
         _useTcp = useTcp;
         _lowLatency = lowLatency;
@@ -58,6 +62,12 @@ public sealed class RtspGraySource : IDisposable
 
     /// <summary>輝度を変換なしで受け取れているか（null はまだ分からない）。</summary>
     public bool? LumaDirect { get; private set; }
+
+    /// <summary>外部の ffmpeg.exe で受信しているか。</summary>
+    public bool UsesFfmpeg => _ffmpegPath != null;
+
+    /// <summary>ffmpeg で開くまでの上限（インターネット越しも考えて OpenCV より長め）。</summary>
+    private const int FfmpegOpenTimeoutMs = 15000;
 
     public void Start()
     {
@@ -86,6 +96,26 @@ public sealed class RtspGraySource : IDisposable
     private void Connect()
     {
         ReleaseCapture();
+
+        if (_ffmpegPath != null)
+        {
+            string u = ResolveUrl();
+            Log($"接続を試みます（ffmpeg: {_ffmpegPath}）: {u} ({(_useTcp ? "tcp" : "udp")})");
+            try
+            {
+                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, Log);
+            }
+            catch (InvalidOperationException)
+            {
+                if (_failures == 4) RtspProbe.LogResponse(u, Log);
+                throw;
+            }
+            Width = _ffmpeg.Width;
+            Height = _ffmpeg.Height;
+            FrameRate = _ffmpeg.FrameRate;
+            LumaDirect = true;
+            return;
+        }
 
         // FFmpeg の設定（プロセス全体の環境変数として、開くときに OpenCV が読む）。
         // stimeout は応答が無いときに諦めるまでの時間（マイクロ秒）。timeout は FFmpeg 4 では待ち受け（listen）の意味になり、つながらなくなるので使わない。
@@ -132,11 +162,29 @@ public sealed class RtspGraySource : IDisposable
         {
             try
             {
-                if (_capture == null)
+                if (_capture == null && _ffmpeg == null)
                 {
                     Report(_failures == 0 ? "接続中…" : $"接続中…（{_failures + 1} 回目）");
                     Connect();
                     _gotFrame = false;
+                }
+
+                if (_ffmpeg != null)
+                {
+                    var bytes = _ffmpeg.ReadFrame();
+                    if (bytes == null)
+                    {
+                        Fail(token, _gotFrame ? (_ffmpeg.TimedOut ? "映像が止まりました" : "切断されました") : "映像が届きません");
+                        continue;
+                    }
+                    if (!_gotFrame)
+                    {
+                        _gotFrame = true;
+                        _failures = 0;
+                        Report($"接続しました（{Width}×{Height}、ffmpeg）");
+                    }
+                    Publish(bytes, Width, Height);
+                    continue;
                 }
 
                 if (!_capture!.Read(raw) || raw.Empty())
@@ -164,17 +212,7 @@ public sealed class RtspGraySource : IDisposable
                         Marshal.Copy(src.Ptr(y), data, y * src.Width, src.Width);
                 }
 
-                var frame = new GrayFrame
-                {
-                    Data = data,
-                    Width = src.Width,
-                    Height = src.Height,
-                    Sequence = ++_sequence,
-                    Timestamp = Stopwatch.GetTimestamp(),
-                };
-                // 受け取った側の不具合で接続をやり直さないように、ここで分けて捕まえる。
-                try { FrameReceived?.Invoke(this, frame); }
-                catch (Exception ex) { Log($"フレームの処理で例外: {ex}"); }
+                Publish(data, src.Width, src.Height);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -295,8 +333,32 @@ public sealed class RtspGraySource : IDisposable
         return gray;
     }
 
+    private void Publish(byte[] data, int width, int height)
+    {
+        var frame = new GrayFrame
+        {
+            Data = data,
+            Width = width,
+            Height = height,
+            Sequence = ++_sequence,
+            Timestamp = Stopwatch.GetTimestamp(),
+        };
+        // 受け取った側の不具合で接続をやり直さないように、ここで分けて捕まえる。
+        try { FrameReceived?.Invoke(this, frame); }
+        catch (Exception ex) { Log($"フレームの処理で例外: {ex}"); }
+    }
+
     private void ReleaseCapture()
     {
+        var ff = _ffmpeg;
+        _ffmpeg = null;
+        if (ff != null)
+        {
+            long t1 = Stopwatch.GetTimestamp();
+            ff.Dispose();
+            Log($"ffmpeg を止めました（{(Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency:0} ms）");
+        }
+
         var cap = _capture;
         _capture = null;
         if (cap == null) return;
