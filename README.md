@@ -78,3 +78,7 @@ dotnet publish ATOMCamFinder.App -c Release -r win-x64 --self-contained true -p:
 
 - 天体カタログはアプリに同梱せず、インストール済みの ASTAP の `deep_sky.csv` を実行時に読みます
 - ATOM Cam のレンズは歪みが大きいため、画面の端では天体名や画素スケールがずれることがあります
+
+## ライセンス
+
+[MIT License](LICENSE)
