@@ -36,7 +36,7 @@ def rounded_mask(size, box, r):
     return m
 
 
-def make():
+def make(viewer=False):
     img = Image.new('RGBA', (N, N), (0, 0, 0, 0))
 
     grad = Image.new('RGBA', (N, N))
@@ -72,6 +72,17 @@ def make():
     d = ImageDraw.Draw(fnd)
     cx, cy = 103, 105
 
+    if viewer:
+        # ATOMCamViewer：画面を 2×2 に分けた枠（複数のカメラを並べて見る）
+        x0, y0, x1, y1 = 34, 62, 172, 148
+        g = 9
+        tw, th = (x1 - x0 - g) / 2, (y1 - y0 - g) / 2
+        for i in range(2):
+            for j in range(2):
+                tx, ty = x0 + i * (tw + g), y0 + j * (th + g)
+                d.rounded_rectangle((sc(tx), sc(ty), sc(tx + tw), sc(ty + th)), sc(5), outline=CROSS + (255,), width=sc(5))
+        return finish(img, fnd, mx0, my0, mx1, my1, r)
+
     # 中心のターゲットマーカー（照準：円と、円を貫く十字。真ん中はすき間を空ける）
     rc = 36
     d.ellipse((sc(cx - rc), sc(cy - rc), sc(cx + rc), sc(cy + rc)), outline=CROSS + (255,), width=sc(5.5))
@@ -84,6 +95,10 @@ def make():
     rr = 3.6
     d.ellipse((sc(cx - rr), sc(cy - rr), sc(cx + rr), sc(cy + rr)), fill=TARGET_STAR + (255,))
 
+    return finish(img, fnd, mx0, my0, mx1, my1, r)
+
+
+def finish(img, fnd, mx0, my0, mx1, my1, r):
     # 光らせる
     glow_src = Image.new('RGBA', (N, N), (0, 0, 0, 0))
     ImageDraw.Draw(glow_src).rounded_rectangle((sc(mx0), sc(my0), sc(mx1), sc(my1)), sc(r), outline=LINE_GLOW + (255,), width=sc(6))
@@ -105,11 +120,12 @@ def make():
 
 if __name__ == '__main__':
     # 使い方: python tools/make_icon.py [--preview]
-    #   ATOMCamFinder.App/AppIcon.ico (16〜256 px) を作り直す。--preview で各サイズを並べた見本 (tools/icon_preview.png) も作る
+    #   ATOMCamFinder.App/AppIcon.ico (16〜256 px) を作り直す。--viewer なら ATOMCamViewer.App/AppIcon.ico（2×2 の枠）。--preview で各サイズを並べた見本 (tools/icon_preview.png) も作る
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    icon = make()
+    viewer = '--viewer' in sys.argv
+    icon = make(viewer)
     sizes = [16, 24, 32, 48, 64, 128, 256]
-    ico = os.path.join(root, 'ATOMCamFinder.App', 'AppIcon.ico')
+    ico = os.path.join(root, 'ATOMCamViewer.App' if viewer else 'ATOMCamFinder.App', 'AppIcon.ico')
     icon.save(ico, format='ICO', sizes=[(s, s) for s in sizes])
     print('saved', ico)
     if '--preview' in sys.argv:
@@ -123,6 +139,6 @@ if __name__ == '__main__':
             for row in (0, 1):
                 sheet.alpha_composite(im, (x, row * (256 + 40) + 20 + (256 - s) // 2))
             x += s + 20
-        p = os.path.join(root, 'tools', 'icon_preview.png')
+        p = os.path.join(root, 'tools', 'icon_preview_viewer.png' if viewer else 'icon_preview.png')
         sheet.save(p)
         print('saved', p)

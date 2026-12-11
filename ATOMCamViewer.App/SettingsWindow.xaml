@@ -1,0 +1,101 @@
+<Window x:Class="ATOMCamViewer.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="カメラの設定" Icon="AppIcon.ico" Width="900" Height="600" MinWidth="760" MinHeight="520"
+        Background="{StaticResource PanelBrush}" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="8">
+        <!-- 下：全体の設定 -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="閉じる" DockPanel.Dock="Right" MinWidth="80" Click="Close_Click" />
+            <StackPanel Orientation="Horizontal">
+                <Button Content="ffmpeg.exe の場所…" Click="FfmpegPath_Click" ToolTip="キャンセルで自動で探す" />
+                <TextBlock x:Name="FfmpegText" Margin="6,0" Foreground="{StaticResource DisabledTextBrush}" />
+                <Button Content="ログ" Click="OpenLog_Click" Margin="12,4,4,4" ToolTip="接続のログのフォルダを開く" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- 左：カメラの一覧 -->
+        <DockPanel DockPanel.Dock="Left" Width="230" Margin="0,0,10,0">
+            <TextBlock DockPanel.Dock="Top" Text="カメラ（並び順が画面の順）" Margin="2,0,0,4" />
+            <UniformGrid DockPanel.Dock="Bottom" Columns="4" Margin="0,4,0,0">
+                <Button Content="追加" Click="Add_Click" Margin="0,0,2,0" />
+                <Button Content="削除" Click="Remove_Click" Margin="2,0" />
+                <Button Content="↑" Click="Up_Click" Margin="2,0" />
+                <Button Content="↓" Click="Down_Click" Margin="2,0,0,0" />
+            </UniformGrid>
+            <ListBox x:Name="CameraList" SelectionChanged="CameraList_SelectionChanged"
+                     Background="{StaticResource ControlBrush}" BorderBrush="{StaticResource BorderBrush}" />
+        </DockPanel>
+
+        <!-- 右：選んだカメラ -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="DetailPanel">
+                <TextBlock Text="接続" FontWeight="Bold" Margin="2,0,0,4" />
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition />
+                        <RowDefinition />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="名前" />
+                    <TextBox x:Name="NameBox" Grid.Column="1" Margin="0,3" TextChanged="NameBox_TextChanged" />
+                    <TextBlock Text="RTSP URL" Grid.Row="1" />
+                    <TextBox x:Name="UrlBox" Grid.Row="1" Grid.Column="1" Margin="0,3" />
+                </Grid>
+                <WrapPanel>
+                    <CheckBox x:Name="EnabledCheck" Content="有効" ToolTip="オフにすると接続しない（画面の枠は残る）" />
+                    <CheckBox x:Name="FfmpegCheck" Content="ffmpeg" ToolTip="外部の ffmpeg.exe で受信する（見つからなければ内蔵の方式）" />
+                    <CheckBox x:Name="TcpCheck" Content="TCP" ToolTip="RTSP を TCP で受ける（インターネット越しは TCP）" />
+                    <CheckBox x:Name="LowLatencyCheck" Content="低遅延" />
+                    <CheckBox x:Name="ColorCheck" Content="カラー" ToolTip="カラーのまま表示する（オフなら白黒。少し軽くなる）" />
+                    <Button Content="適用してつなぎ直す" Click="Apply_Click" Margin="12,4,4,4" />
+                    <Button Content="切断" Click="Disconnect_Click" />
+                </WrapPanel>
+
+                <TextBlock Text="平均" FontWeight="Bold" Margin="2,14,0,4" />
+                <WrapPanel>
+                    <CheckBox x:Name="ShowStackCheck" Content="平均を表示" Checked="View_Changed" Unchecked="View_Changed"
+                              ToolTip="数秒分のフレームを平均してノイズを減らす（動くものはぶれる）" />
+                    <TextBlock Text="秒数" Margin="12,0,4,0" />
+                    <Slider x:Name="StackSlider" Width="160" Minimum="0.5" Maximum="3" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                            ValueChanged="View_Changed" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StackValue" MinWidth="44" Margin="4,0" />
+                </WrapPanel>
+
+                <TextBlock Text="明るさ" FontWeight="Bold" Margin="2,14,0,4" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="56" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition />
+                        <RowDefinition />
+                        <RowDefinition />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="黒" />
+                    <Slider x:Name="BlackSlider" Grid.Column="1" Minimum="0" Maximum="254" ValueChanged="View_Changed" VerticalAlignment="Center" Margin="0,4" />
+                    <TextBlock x:Name="BlackValue" Grid.Column="2" />
+                    <TextBlock Text="白" Grid.Row="1" />
+                    <Slider x:Name="WhiteSlider" Grid.Row="1" Grid.Column="1" Minimum="1" Maximum="255" ValueChanged="View_Changed" VerticalAlignment="Center" Margin="0,4" />
+                    <TextBlock x:Name="WhiteValue" Grid.Row="1" Grid.Column="2" />
+                    <TextBlock Text="ガンマ" Grid.Row="2" />
+                    <Slider x:Name="GammaSlider" Grid.Row="2" Grid.Column="1" Minimum="0.3" Maximum="3" ValueChanged="View_Changed" VerticalAlignment="Center" Margin="0,4" />
+                    <TextBlock x:Name="GammaValue" Grid.Row="2" Grid.Column="2" />
+                </Grid>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="自動" Click="Auto_Click" ToolTip="今の映像から黒・白を決める" />
+                    <Button Content="元に戻す" Click="Reset_Click" />
+                </StackPanel>
+
+                <TextBlock Text="状態" FontWeight="Bold" Margin="2,14,0,4" />
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="2,0" />
+                <TextBlock x:Name="StatsText" TextWrapping="Wrap" Margin="2,4" Foreground="{StaticResource DisabledTextBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

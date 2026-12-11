@@ -36,13 +36,13 @@ internal sealed partial class FfmpegGrayReader : IDisposable
     }
 
     /// <summary>ffmpeg を起動し、出力の画像の大きさが分かるまで待つ。</summary>
-    public static FfmpegGrayReader Open(string exe, string url, bool tcp, bool lowLatency, int openTimeoutMs, int readTimeoutMs, Action<string> log)
+    public static FfmpegGrayReader Open(string exe, string url, bool tcp, bool lowLatency, int openTimeoutMs, int readTimeoutMs, Action<string> log, bool color = false)
     {
         var args = new List<string> { "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info" };
         args.AddRange(["-rtsp_transport", tcp ? "tcp" : "udp"]);
         args.AddRange(["-analyzeduration", "2000000", "-probesize", "1000000"]);
         if (lowLatency) args.AddRange(["-fflags", "nobuffer", "-flags", "low_delay"]);
-        args.AddRange(["-i", url, "-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]);
+        args.AddRange(["-i", url, "-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", color ? "bgr24" : "gray", "pipe:1"]);
 
         var psi = new ProcessStartInfo(exe)
         {
@@ -101,15 +101,19 @@ internal sealed partial class FfmpegGrayReader : IDisposable
             throw new InvalidOperationException($"RTSP を開けませんでした（ffmpeg、{sec:0.0} 秒）");
         }
 
-        var reader = new FfmpegGrayReader(process, readTimeoutMs) { Width = w, Height = h, FrameRate = fps is > 0 and <= 120 ? fps : 0 };
+        var reader = new FfmpegGrayReader(process, readTimeoutMs) { Width = w, Height = h, Channels = color ? 3 : 1, FrameRate = fps is > 0 and <= 120 ? fps : 0 };
         log($"ffmpeg で開きました（{sec:0.0} 秒、{w}×{h}、{fps:0.#} fps）");
         return reader;
     }
 
     /// <summary>1 フレーム読む。切れた・止まったら null。</summary>
-    public byte[]? ReadFrame()
+    /// <summary>1 画素のバイト数（gray は 1、bgr24 は 3）。</summary>
+    public int Channels { get; private init; } = 1;
+
+    public byte[]? ReadFrame(byte[]? reuse = null)
     {
-        var buf = new byte[Width * Height];
+        int size = Width * Height * Channels;
+        var buf = reuse != null && reuse.Length == size ? reuse : new byte[size];
         int got = 0;
         while (got < buf.Length)
         {

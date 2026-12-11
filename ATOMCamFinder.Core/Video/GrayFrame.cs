@@ -10,6 +10,9 @@ public sealed class GrayFrame
     public required int Width { get; init; }
     public required int Height { get; init; }
 
+    /// <summary>1 画素のバイト数（1 = 輝度、3 = BGR のカラー）。</summary>
+    public int Channels { get; init; } = 1;
+
     /// <summary>受信した順の通し番号（再接続しても続く）。</summary>
     public required long Sequence { get; init; }
 

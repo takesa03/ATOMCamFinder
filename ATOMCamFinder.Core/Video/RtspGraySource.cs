@@ -28,6 +28,7 @@ public sealed class RtspGraySource : IDisposable
     private readonly string _url;
     private readonly bool _useTcp;
     private readonly bool _lowLatency;
+    private readonly bool _color;
     private int _failures;
     private VideoCapture? _capture;
     private FfmpegGrayReader? _ffmpeg;
@@ -38,13 +39,35 @@ public sealed class RtspGraySource : IDisposable
 
     public event EventHandler<GrayFrame>? FrameReceived;
 
+    /// <summary>
+    /// 0 より大きければ、フレームの配列をこの枚数だけ使い回す（大きな配列を毎回作らないので、メモリが増えない）。
+    /// 受け取った側は、この枚数のフレームが届くまでの間に使い終えること。0 なら毎回新しく作る。
+    /// </summary>
+    public int BufferPoolSize { get; init; }
+
+    private byte[][]? _pool;
+    private int _poolIndex;
+
+    /// <summary>使い回しの配列を 1 つ返す（使わない設定なら null）。</summary>
+    private byte[]? NextBuffer(int size)
+    {
+        if (BufferPoolSize <= 0) return null;
+        if (_pool == null || _pool.Length != BufferPoolSize) _pool = new byte[BufferPoolSize][];
+        _poolIndex = (_poolIndex + 1) % _pool.Length;
+        ref var b = ref _pool[_poolIndex];
+        if (b == null || b.Length != size) b = new byte[size];
+        return b;
+    }
+
     /// <summary>状態の変化（接続・切断・エラー）。受信スレッドから呼ばれる。</summary>
     public event EventHandler<string>? StatusChanged;
 
     /// <param name="lowLatency">FFmpeg のバッファを減らして遅延を縮める（回線が不安定だとつながりにくくなることがある）。</param>
     /// <param name="ffmpegPath">外部の ffmpeg.exe で受信するときの場所。null なら OpenCV（同梱の FFmpeg 4.4）で受信する。</param>
-    public RtspGraySource(string url, bool useTcp, bool lowLatency, string? ffmpegPath = null)
+    /// <param name="color">true ならカラー（BGR、1 画素 3 バイト）のまま届ける。</param>
+    public RtspGraySource(string url, bool useTcp, bool lowLatency, string? ffmpegPath = null, bool color = false)
     {
+        _color = color;
         _ffmpegPath = ffmpegPath;
         _url = url;
         _useTcp = useTcp;
@@ -102,7 +125,7 @@ public sealed class RtspGraySource : IDisposable
             Log($"接続を試みます（ffmpeg: {_ffmpegPath}）: {u} ({(_useTcp ? "tcp" : "udp")})");
             try
             {
-                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, Log);
+                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, Log, _color);
             }
             catch (InvalidOperationException)
             {
@@ -142,7 +165,7 @@ public sealed class RtspGraySource : IDisposable
         Log($"開きました（{sec:0.0} 秒）");
 
         cap.Set(VideoCaptureProperties.BufferSize, 1);
-        cap.Set(VideoCaptureProperties.ConvertRgb, 0);
+        cap.Set(VideoCaptureProperties.ConvertRgb, _color ? 1 : 0);
 
         Width = (int)cap.Get(VideoCaptureProperties.FrameWidth);
         Height = (int)cap.Get(VideoCaptureProperties.FrameHeight);
@@ -170,7 +193,7 @@ public sealed class RtspGraySource : IDisposable
 
                 if (_ffmpeg != null)
                 {
-                    var bytes = _ffmpeg.ReadFrame();
+                    var bytes = _ffmpeg.ReadFrame(NextBuffer(Width * Height * _ffmpeg.Channels));
                     if (bytes == null)
                     {
                         Fail(token, _gotFrame ? (_ffmpeg.TimedOut ? "映像が止まりました" : "切断されました") : "映像が届きません");
@@ -182,7 +205,7 @@ public sealed class RtspGraySource : IDisposable
                         _failures = 0;
                         Report($"接続しました（{Width}×{Height}、ffmpeg）");
                     }
-                    Publish(bytes, Width, Height);
+                    Publish(bytes, Width, Height, _ffmpeg.Channels);
                     continue;
                 }
 
@@ -199,8 +222,10 @@ public sealed class RtspGraySource : IDisposable
                     Report($"接続しました（{Width}×{Height}）");
                 }
 
-                Mat src = ToGray(raw, gray);
-                var data = new byte[src.Width * src.Height];
+                Mat src = _color ? ToBgr(raw, gray) : ToGray(raw, gray);
+                int ch = src.Channels();
+                int row = src.Width * ch;
+                var data = NextBuffer(row * src.Height) ?? new byte[row * src.Height];
                 if (src.IsContinuous())
                 {
                     Marshal.Copy(src.Data, data, 0, data.Length);
@@ -208,10 +233,10 @@ public sealed class RtspGraySource : IDisposable
                 else
                 {
                     for (int y = 0; y < src.Height; y++)
-                        Marshal.Copy(src.Ptr(y), data, y * src.Width, src.Width);
+                        Marshal.Copy(src.Ptr(y), data, y * row, row);
                 }
 
-                Publish(data, src.Width, src.Height);
+                Publish(data, src.Width, src.Height, ch);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
@@ -307,6 +332,16 @@ public sealed class RtspGraySource : IDisposable
         }
     }
 
+    /// <summary>受け取ったフレームを BGR の 8bit 3 チャンネルにする。</summary>
+    private static Mat ToBgr(Mat raw, Mat bgr)
+    {
+        if (raw.Type() == MatType.CV_8UC3) return raw;
+        if (raw.Channels() == 4) Cv2.CvtColor(raw, bgr, ColorConversionCodes.BGRA2BGR);
+        else if (raw.Channels() == 1) Cv2.CvtColor(raw, bgr, ColorConversionCodes.GRAY2BGR);
+        else raw.ConvertTo(bgr, MatType.CV_8UC3);
+        return bgr;
+    }
+
     /// <summary>受け取ったフレームを 8bit 1 チャンネルにする。</summary>
     private Mat ToGray(Mat raw, Mat gray)
     {
@@ -332,13 +367,14 @@ public sealed class RtspGraySource : IDisposable
         return gray;
     }
 
-    private void Publish(byte[] data, int width, int height)
+    private void Publish(byte[] data, int width, int height, int channels = 1)
     {
         var frame = new GrayFrame
         {
             Data = data,
             Width = width,
             Height = height,
+            Channels = channels,
             Sequence = ++_sequence,
             Timestamp = Stopwatch.GetTimestamp(),
         };

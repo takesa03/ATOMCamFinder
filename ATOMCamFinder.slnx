@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="ATOMCamFinder.App/ATOMCamFinder.App.csproj" />
   <Project Path="ATOMCamFinder.Core/ATOMCamFinder.Core.csproj" />
+  <Project Path="ATOMCamViewer.App/ATOMCamViewer.App.csproj" />
 </Solution>

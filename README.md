@@ -68,6 +68,19 @@ ATOM Cam2（atomcam_tools の RTSP）を望遠鏡に載せて、広角のファ�
 - ウィンドウのタイトルに `[cam2]` と表示します
 - ショートカットの「リンク先」の末尾に ` --profile cam2` を書き足すと便利です
 
+## ATOMCamViewer（複数のカメラを見るだけのアプリ）
+
+同じリポジトリに、複数の ATOM Cam の映像を並べて見るだけの `ATOMCamViewer.exe` もあります（位置の特定・拡大・反転はありません）。
+
+- 画面割り：1・4・9 画面（キーの 1・4・9 でも切り替え）。ウィンドウは映像の部分が 16:9 になる大きさに保ちます。カメラが多いときは ◀ ▶（←・→）でページを送ります
+- タイルをダブルクリックすると、そのカメラを 1 画面にします（もう一度で元に戻ります）
+- 右クリックで、そのカメラの設定を開く・つなぎ直す
+- 全画面：F11（Esc で戻る）
+- 「設定…」はポップアップで、ふだんは閉じておきます。カメラの追加・削除・並べ替え、接続（URL・ffmpeg・TCP・低遅延・カラー）、平均（秒数）、明るさ（黒・白・ガンマ・自動）をカメラごとに設定します。受信の状態もここで見られます
+- 設定は exe と同じフォルダの `viewer.json`（`--profile 名前` なら `viewer.名前.json`）
+- カラーのまま表示します（「カラー」をオフにすると白黒で、少し軽くなります）。平均は固定したカメラ向けで、動くものはぶれます
+- 6 台を 1080p で受けると CPU を使います。重いときは、atomcam_tools で小さいほうの映像（`/video1_unicast`）も有効にして、その URL にすると軽くなります
+
 ## ビルド
 
 .NET 8 SDK が必要です。
@@ -80,6 +93,7 @@ dotnet build ATOMCamFinder.slnx -c Release
 
 ```powershell
 dotnet publish ATOMCamFinder.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+dotnet publish ATOMCamViewer.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
 ## 構成
@@ -90,6 +104,7 @@ dotnet publish ATOMCamFinder.App -c Release -r win-x64 --self-contained true -p:
   - `Finder`：画角の計算、星の重心、位置の特定の定期実行、導入アシスト
   - `Astrometry`：ASTAP での位置の特定、天体カタログ（HDMI_CAPTURE から流用）
 - `ATOMCamFinder.App`：WPF の画面
+- `ATOMCamViewer.App`：複数のカメラを並べて見る WPF の画面（Core の受信・平均・明るさの調整を使う）
 
 ## 注意
 
