@@ -13,6 +13,9 @@ ATOM Cam2（atomcam_tools の RTSP）を望遠鏡に載せて、広角のファ�
 
 - Windows 10/11（64 ビット）
 - ATOM Cam2 と [atomcam_tools](https://github.com/mnakada/atomcam_tools)（RTSP を有効にする）
+- [FFmpeg](https://ffmpeg.org/)（5 以降。`winget install Gyan.FFmpeg` で入ります）
+  - RTSP の受信に使います。アプリに内蔵の受信（OpenCV に同梱の FFmpeg 4.4）は、ATOM Cam の RTSP を開けないことが多く、インターネット越し（TCP）ではほぼつながりません
+  - 見つからないときは、内蔵の受信で動きます
 - 位置の特定と天体名を使うとき：[ASTAP](https://www.hnsky.org/astap.htm) と、広角用の星のデータベース **W08**
   （ATOM Cam の画角は高さ方向で約 57° あるため）
 
@@ -23,7 +26,9 @@ ATOM Cam2（atomcam_tools の RTSP）を望遠鏡に載せて、広角のファ�
 
 ## 使い方
 
-1. RTSP URL を入れて「接続」します。つながりにくいときは「TCP」を外すと改善することがあります
+1. RTSP URL を入れて「接続」します
+   - 「ffmpeg」にチェックを入れると、外部の ffmpeg.exe で受信します（既定でオン）。ffmpeg.exe はアプリのフォルダ、PATH、winget の場所の順に探します。見つからないときは「…」で場所を選びます
+   - インターネット越しにつなぐときは「TCP」にチェックを入れ、ルーターでは RTSP のポート（ATOM Cam 側は 8554）を **TCP** で転送します（UDP の転送は不要です）
 2. 「鏡筒・カメラ…」で、メイン鏡筒の焦点距離と、カメラのセンサーの大きさ（またはアイピースの焦点距離と見かけ視界）を登録します
 3. **中心を合わせる**
    1. 明るい星を画面でクリックします（緑の丸が付き、望遠鏡を動かしても追いかけます）
@@ -63,7 +68,7 @@ dotnet publish ATOMCamFinder.App -c Release -r win-x64 --self-contained true -p:
 ## 構成
 
 - `ATOMCamFinder.Core`
-  - `Video`：RTSP の受信（OpenCvSharp / FFmpeg）、接続の診断
+  - `Video`：RTSP の受信（外部の ffmpeg.exe、または OpenCvSharp）、接続の診断
   - `Processing`：加算平均、画面の動きの追跡、明るさの自動調整
   - `Finder`：画角の計算、星の重心、位置の特定の定期実行、導入アシスト
   - `Astrometry`：ASTAP での位置の特定、天体カタログ（HDMI_CAPTURE から流用）
