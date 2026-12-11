@@ -73,7 +73,7 @@ internal sealed class CameraChannel : IDisposable
 
         _averager.Reset();
         // フレームは受け取ったその場で表示用に写すので、配列は少しだけ使い回せば足りる
-        var src = new RtspGraySource(Config.Url.Trim(), Config.UseTcp, Config.LowLatency, ffmpeg, Config.Color) { BufferPoolSize = 4 };
+        var src = new RtspGraySource(Config.Url.Trim(), Config.UseTcp, Config.LowLatency, ffmpeg, Config.Color) { BufferPoolSize = 4, LogName = Config.Name };
         src.FrameReceived += OnFrameReceived;
         src.StatusChanged += (_, msg) => Status = msg;
         _source = src;

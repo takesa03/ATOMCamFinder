@@ -77,6 +77,12 @@ public sealed class RtspGraySource : IDisposable
     /// <summary>ログのフォルダ（exe 横の logs、プロファイル指定時は logs\名前。ファイルは rtsp-日付.log）。</summary>
     public static string LogDirectory => AppPaths.LogDirectory;
 
+    /// <summary>ログの各行の頭に付ける名前（複数のカメラを受けるとき、どのカメラの行か分かるように）。</summary>
+    public string? LogName { get; init; }
+
+    /// <summary>このカメラの行としてログに書く。</summary>
+    private void LogLine(string message) => Log(string.IsNullOrEmpty(LogName) ? message : $"[{LogName}] {message}");
+
     public bool IsRunning => _task is { IsCompleted: false };
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -122,14 +128,14 @@ public sealed class RtspGraySource : IDisposable
         if (_ffmpegPath != null)
         {
             string u = ResolveUrl();
-            Log($"接続を試みます（ffmpeg: {_ffmpegPath}）: {u} ({(_useTcp ? "tcp" : "udp")})");
+            LogLine($"接続を試みます（ffmpeg: {_ffmpegPath}）: {u} ({(_useTcp ? "tcp" : "udp")})");
             try
             {
-                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, Log, _color);
+                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, LogLine, _color);
             }
             catch (InvalidOperationException)
             {
-                if (_failures == 4) RtspProbe.LogResponse(u, Log);
+                if (_failures == 4) RtspProbe.LogResponse(u, LogLine);
                 throw;
             }
             Width = _ffmpeg.Width;
@@ -148,7 +154,7 @@ public sealed class RtspGraySource : IDisposable
         if (_lowLatency) options += "|fflags;nobuffer|flags;low_delay";
         Environment.SetEnvironmentVariable("OPENCV_FFMPEG_CAPTURE_OPTIONS", options);
         string url = ResolveUrl();
-        Log($"接続を試みます: {url} ({options})");
+        LogLine($"接続を試みます: {url} ({options})");
 
         long t0 = Stopwatch.GetTimestamp();
         // 開くまで・1 フレーム読むまでの上限（既定はどちらも 30 秒で、つながらないときに長く待たされる）。
@@ -159,10 +165,10 @@ public sealed class RtspGraySource : IDisposable
         {
             cap.Dispose();
             // 調査はサーバーに接続を 1 つ増やし時間もかかるので、5 回続けて失敗したときだけ行う
-            if (_failures == 4) RtspProbe.LogResponse(url, Log);
+            if (_failures == 4) RtspProbe.LogResponse(url, LogLine);
             throw new InvalidOperationException($"RTSP を開けませんでした（{sec:0.0} 秒）");
         }
-        Log($"開きました（{sec:0.0} 秒）");
+        LogLine($"開きました（{sec:0.0} 秒）");
 
         cap.Set(VideoCaptureProperties.BufferSize, 1);
         cap.Set(VideoCaptureProperties.ConvertRgb, _color ? 1 : 0);
@@ -246,7 +252,7 @@ public sealed class RtspGraySource : IDisposable
 
         // 受信スレッドの中で解放する（Read の最中に別スレッドから解放しないため）。
         ReleaseCapture();
-        Log("受信を終了しました");
+        LogLine("受信を終了しました");
     }
 
     private bool _gotFrame;
@@ -285,10 +291,10 @@ public sealed class RtspGraySource : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"名前を解決できませんでした: {uri.Host}（{ex.GetBaseException().Message}）");
+                LogLine($"名前を解決できませんでした: {uri.Host}（{ex.GetBaseException().Message}）");
             }
             double sec = (Stopwatch.GetTimestamp() - t0) / (double)Stopwatch.Frequency;
-            Log(resolved != null
+            LogLine(resolved != null
                 ? $"{uri.Host} → {resolved}（{sec:0.0} 秒）"
                 : $"{uri.Host} の IP が分からないので名前のまま接続します（{sec:0.0} 秒）");
         }
@@ -309,7 +315,7 @@ public sealed class RtspGraySource : IDisposable
 
     private void Report(string message)
     {
-        Log(message);
+        LogLine(message);
         StatusChanged?.Invoke(this, message);
     }
 
@@ -380,7 +386,7 @@ public sealed class RtspGraySource : IDisposable
         };
         // 受け取った側の不具合で接続をやり直さないように、ここで分けて捕まえる。
         try { FrameReceived?.Invoke(this, frame); }
-        catch (Exception ex) { Log($"フレームの処理で例外: {ex}"); }
+        catch (Exception ex) { LogLine($"フレームの処理で例外: {ex}"); }
     }
 
     private void ReleaseCapture()
@@ -391,7 +397,7 @@ public sealed class RtspGraySource : IDisposable
         {
             long t1 = Stopwatch.GetTimestamp();
             ff.Dispose();
-            Log($"ffmpeg を止めました（{(Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency:0} ms）");
+            LogLine($"ffmpeg を止めました（{(Stopwatch.GetTimestamp() - t1) * 1000.0 / Stopwatch.Frequency:0} ms）");
         }
 
         var cap = _capture;
@@ -400,7 +406,7 @@ public sealed class RtspGraySource : IDisposable
         long t0 = Stopwatch.GetTimestamp();
         cap.Release();
         cap.Dispose();
-        Log($"接続を閉じました（{(Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency:0} ms）");
+        LogLine($"接続を閉じました（{(Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency:0} ms）");
     }
 
     private static void Wait(CancellationToken token, int ms)
