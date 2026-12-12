@@ -176,6 +176,12 @@ public partial class MainWindow : System.Windows.Window
         LowLatencyCheck.IsEnabled = true;
     }
 
+    private void OpenWebUi_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CameraWebUi.Open(UrlBox.Text))
+            MessageBox.Show(this, "RTSP の URL からカメラのアドレスが分かりません。", "Web UI", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void OpenLog_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -253,6 +259,13 @@ public partial class MainWindow : System.Windows.Window
         return true;
     }
 
+    /// <summary>数字を決まった桁数にそろえる（足りない分は数字と同じ幅の空白 U+2007 で埋める）。</summary>
+    private static string Pad(double value, string format, int width)
+    {
+        string s = value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+        return s.Length >= width ? s : new string('\u2007', width - s.Length) + s;
+    }
+
     private void UpdateStats()
     {
         double sec = _statsWatch.Elapsed.TotalSeconds;
@@ -270,6 +283,7 @@ public partial class MainWindow : System.Windows.Window
         if (_source == null)
         {
             StatsText.Text = "";
+            StatsText.MinWidth = 0;
             return;
         }
 
@@ -282,12 +296,16 @@ public partial class MainWindow : System.Windows.Window
         string size = _source.Width > 0 ? $"{_source.Width}×{_source.Height}" : "";
         var st = _lastStack;
         string stack = st != null
-            ? $"平均 {st.Seconds:0.0} 秒・{st.FrameCount} 枚（{stacks / sec:0.0} 回/秒, {st.ProcessMs:0} ms）"
+            ? $"平均 {Pad(st.Seconds, "0.0", 3)} 秒・{Pad(st.FrameCount, "0", 3)} 枚（{Pad(stacks / sec, "0.0", 4)} 回/秒, {Pad(st.ProcessMs, "0", 3)} ms）"
             : "平均 準備中";
         var tr = _stacker.Track;
-        string track = $"移動 {tr.TotalX:+0.0;-0.0},{tr.TotalY:+0.0;-0.0}px（{tr.Speed:0.0}px/枚, 相関 {tr.Response:0.00}, 貯め直し {tr.ResetCount}）"
-            + (tr.Moving ? " 動作中" : "");
-        StatsText.Text = $"{size}  受信 {rx / sec:0.0} fps  表示 {shown / sec:0.0} fps  {stack}  {track}  {luma}";
+        string track = $"移動 {Pad(tr.TotalX, "+0.0;-0.0", 7)},{Pad(tr.TotalY, "+0.0;-0.0", 7)}px（{Pad(tr.Speed, "0.0", 4)}px/枚, 相関 {tr.Response:0.00}, 貯め直し {Pad(tr.ResetCount, "0", 3)}）"
+            + (tr.Moving ? " 動作中" : " 　　　");
+        StatsText.Text = $"{size}  受信 {Pad(rx / sec, "0.0", 4)} fps  表示 {Pad(shown / sec, "0.0", 4)} fps  {stack}  {track}  {luma}";
+        // 文字の幅が変わっても位置が動かないように、幅は広がるだけにする（切断で元に戻す）
+        StatsText.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        StatsText.MinWidth = Math.Max(StatsText.MinWidth, StatsText.DesiredSize.Width - StatsText.Margin.Left - StatsText.Margin.Right);
+        StatsText.TextAlignment = TextAlignment.Left;
     }
 
     // ---- 平均 ----

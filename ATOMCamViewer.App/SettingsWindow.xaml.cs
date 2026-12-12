@@ -67,6 +67,7 @@ public partial class SettingsWindow : Window
         ShowStackCheck.IsChecked = c.ShowStack;
         StackSlider.Value = c.StackSeconds;
         ColorCheck.IsChecked = c.Color;
+        SizeCombo.SelectedIndex = c.ReceiveHeight switch { >= 1080 => 0, 360 => 2, _ => 1 };
         BlackSlider.Value = c.BlackLevel;
         WhiteSlider.Value = c.WhiteLevel;
         GammaSlider.Value = c.Gamma;
@@ -109,9 +110,16 @@ public partial class SettingsWindow : Window
         c.UseTcp = TcpCheck.IsChecked == true;
         c.LowLatency = LowLatencyCheck.IsChecked == true;
         c.Color = ColorCheck.IsChecked == true;
+        c.ReceiveHeight = SizeCombo.SelectedItem is ComboBoxItem { Tag: string t } ? int.Parse(t) : 540;
         _main.Settings.Save();
         ch.Restart(_main.Settings.FfmpegPath);
         RefreshList(ch);
+    }
+
+    private void WebUi_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CameraWebUi.Open(UrlBox.Text))
+            MessageBox.Show(this, "URL からカメラのアドレスが分かりません。", "Web UI", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async void Disconnect_Click(object sender, RoutedEventArgs e)

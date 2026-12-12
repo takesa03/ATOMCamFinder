@@ -36,13 +36,20 @@ internal sealed partial class FfmpegGrayReader : IDisposable
     }
 
     /// <summary>ffmpeg を起動し、出力の画像の大きさが分かるまで待つ。</summary>
-    public static FfmpegGrayReader Open(string exe, string url, bool tcp, bool lowLatency, int openTimeoutMs, int readTimeoutMs, Action<string> log, bool color = false)
+    public static FfmpegGrayReader Open(string exe, string url, bool tcp, bool lowLatency, int openTimeoutMs, int readTimeoutMs, Action<string> log,
+        bool color = false, FfmpegDecodeOptions? decode = null)
     {
+        decode ??= new FfmpegDecodeOptions();
         var args = new List<string> { "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info" };
         args.AddRange(["-rtsp_transport", tcp ? "tcp" : "udp"]);
         args.AddRange(["-analyzeduration", "2000000", "-probesize", "1000000"]);
         if (lowLatency) args.AddRange(["-fflags", "nobuffer", "-flags", "low_delay"]);
-        args.AddRange(["-i", url, "-an", "-sn", "-dn", "-f", "rawvideo", "-pix_fmt", color ? "bgr24" : "gray", "pipe:1"]);
+        // 1080p・20 fps 程度なら、GPU（-hwaccel d3d11va）は画像を戻す手間でかえって CPU を使うので使わない
+        if (decode.Threads > 0) args.AddRange(["-threads", decode.Threads.ToString()]);
+        args.AddRange(["-i", url, "-an", "-sn", "-dn"]);
+        // 縮小（面積平均）。ffmpeg の中でするので、送る量と後の計算が減る
+        if (decode.Width > 0 && decode.Height > 0) args.AddRange(["-vf", $"scale={decode.Width}:{decode.Height}:flags=area"]);
+        args.AddRange(["-f", "rawvideo", "-pix_fmt", color ? "bgr24" : "gray", "pipe:1"]);
 
         var psi = new ProcessStartInfo(exe)
         {
@@ -149,6 +156,20 @@ internal sealed partial class FfmpegGrayReader : IDisposable
 
     [GeneratedRegex(@"(\d+(?:\.\d+)?) fps")]
     private static partial Regex FpsPattern();
+}
+
+/// <summary>外部の ffmpeg でのデコードの設定（負荷を下げるため）。</summary>
+public sealed record FfmpegDecodeOptions
+{
+    /// <summary>この大きさに縮小して受け取る（0 なら元の大きさ）。</summary>
+    public int Width { get; init; }
+    public int Height { get; init; }
+
+    /// <summary>ソフトウェアでデコードするときのスレッド数（0 なら ffmpeg に任せる）。複数のカメラを受けるときは 1 が軽い。</summary>
+    public int Threads { get; init; }
+
+    public override string ToString() =>
+        (Width > 0 ? $"{Width}×{Height}に縮小" : "原寸") + (Threads > 0 ? $"、{Threads} スレッド" : "");
 }
 
 /// <summary>ffmpeg.exe を探す。</summary>

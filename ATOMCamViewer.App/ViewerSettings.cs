@@ -17,6 +17,9 @@ public sealed class CameraConfig
     /// <summary>カラーのまま受けて表示するか（オフなら白黒にして軽くする）。</summary>
     public bool Color { get; set; } = true;
 
+    /// <summary>受け取る映像の高さ（1080 = 元の大きさ、540・360 = ffmpeg で縮小して軽くする）。</summary>
+    public int ReceiveHeight { get; set; } = 540;
+
     /// <summary>平均を表示するか。</summary>
     public bool ShowStack { get; set; }
     public double StackSeconds { get; set; } = 2;

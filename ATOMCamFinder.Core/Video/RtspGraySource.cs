@@ -45,6 +45,9 @@ public sealed class RtspGraySource : IDisposable
     /// </summary>
     public int BufferPoolSize { get; init; }
 
+    /// <summary>外部の ffmpeg で受けるときのデコードの設定（縮小・GPU）。null なら元の大きさ・ffmpeg に任せる。</summary>
+    public FfmpegDecodeOptions? Decode { get; init; }
+
     private byte[][]? _pool;
     private int _poolIndex;
 
@@ -128,10 +131,10 @@ public sealed class RtspGraySource : IDisposable
         if (_ffmpegPath != null)
         {
             string u = ResolveUrl();
-            LogLine($"接続を試みます（ffmpeg: {_ffmpegPath}）: {u} ({(_useTcp ? "tcp" : "udp")})");
+            LogLine($"接続を試みます（ffmpeg: {_ffmpegPath}{(Decode != null ? "、" + Decode : "")}）: {u} ({(_useTcp ? "tcp" : "udp")})");
             try
             {
-                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, LogLine, _color);
+                _ffmpeg = FfmpegGrayReader.Open(_ffmpegPath, u, _useTcp, _lowLatency, FfmpegOpenTimeoutMs, ReadTimeoutMs, LogLine, _color, Decode);
             }
             catch (InvalidOperationException)
             {

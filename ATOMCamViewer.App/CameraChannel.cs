@@ -73,11 +73,29 @@ internal sealed class CameraChannel : IDisposable
 
         _averager.Reset();
         // フレームは受け取ったその場で表示用に写すので、配列は少しだけ使い回せば足りる
-        var src = new RtspGraySource(Config.Url.Trim(), Config.UseTcp, Config.LowLatency, ffmpeg, Config.Color) { BufferPoolSize = 4, LogName = Config.Name };
+        var src = new RtspGraySource(Config.Url.Trim(), Config.UseTcp, Config.LowLatency, ffmpeg, Config.Color)
+        {
+            BufferPoolSize = 4,
+            LogName = Config.Name,
+            Decode = MakeDecodeOptions(Config.ReceiveHeight),
+        };
         src.FrameReceived += OnFrameReceived;
         src.StatusChanged += (_, msg) => Status = msg;
         _source = src;
         src.Start();
+    }
+
+    /// <summary>受信の大きさから、ffmpeg のデコードの設定を作る（16:9 で縮小）。</summary>
+    private static FfmpegDecodeOptions MakeDecodeOptions(int receiveHeight)
+    {
+        int h = receiveHeight is > 0 and < 1080 ? receiveHeight : 0;
+        return new FfmpegDecodeOptions
+        {
+            Width = h > 0 ? h * 16 / 9 : 0,
+            Height = h,
+            // 何台も受けるので 1 スレッドでデコードする（ffmpeg に任せると、スレッドの切り替えの無駄で CPU を倍以上使う）
+            Threads = 1,
+        };
     }
 
     /// <summary>切断する（前の接続を閉じ終えるまで待つ。ATOM Cam は前の接続が残っていると断ることがある）。</summary>

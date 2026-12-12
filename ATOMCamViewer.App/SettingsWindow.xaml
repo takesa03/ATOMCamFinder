@@ -51,8 +51,16 @@
                     <CheckBox x:Name="TcpCheck" Content="TCP" ToolTip="RTSP を TCP で受ける（インターネット越しは TCP）" />
                     <CheckBox x:Name="LowLatencyCheck" Content="低遅延" />
                     <CheckBox x:Name="ColorCheck" Content="カラー" ToolTip="カラーのまま表示する（オフなら白黒。少し軽くなる）" />
+                    <TextBlock Text="受信の大きさ" Margin="12,0,4,0" />
+                    <ComboBox x:Name="SizeCombo" Width="110" Margin="0,4"
+                              ToolTip="ffmpeg で縮小して受け取る。小さいほど軽い（9 画面なら 640×360 で十分）">
+                        <ComboBoxItem Content="1920×1080" Tag="1080" />
+                        <ComboBoxItem Content="960×540" Tag="540" />
+                        <ComboBoxItem Content="640×360" Tag="360" />
+                    </ComboBox>
                     <Button Content="適用してつなぎ直す" Click="Apply_Click" Margin="12,4,4,4" />
                     <Button Content="切断" Click="Disconnect_Click" />
+                    <Button Content="Web UI" Click="WebUi_Click" ToolTip="カメラの設定画面（atomcam_tools の Web UI）をブラウザで開く。URL と同じアドレスの http（家の中の LAN のとき）" />
                 </WrapPanel>
 
                 <TextBlock Text="平均" FontWeight="Bold" Margin="2,14,0,4" />

@@ -170,6 +170,9 @@ public partial class MainWindow : Window
             var reconnect = new MenuItem { Header = "つなぎ直す" };
             reconnect.Click += (_, _) => ch.Restart(_settings.FfmpegPath);
             menu.Items.Add(reconnect);
+            var web = new MenuItem { Header = "Web UI を開く" };
+            web.Click += (_, _) => ATOMCamFinder.Core.Video.CameraWebUi.Open(ch.Config.Url);
+            menu.Items.Add(web);
             root.ContextMenu = menu;
         }
         return tile;
@@ -243,7 +246,7 @@ public partial class MainWindow : Window
 
     internal CameraChannel AddCamera()
     {
-        var c = new CameraConfig { Name = $"カメラ {_channels.Count + 1}" };
+        var c = new CameraConfig { Name = $"カメラ {_channels.Count + 1}", Url = "rtsp://atomcam.local:8554/video0_unicast" };
         _settings.Cameras.Add(c);
         var ch = new CameraChannel(c);
         _channels.Add(ch);

@@ -13,6 +13,7 @@
                 <CheckBox x:Name="LowLatencyCheck" Content="低遅延" ToolTip="受信のバッファを減らして遅れを縮める（つながりにくいときはオフにする）" />
                 <CheckBox x:Name="AutoConnectCheck" Content="起動時に接続" />
                 <Button x:Name="ConnectButton" Content="接続" Click="ConnectButton_Click" MinWidth="70" />
+                <Button Content="Web UI" Click="OpenWebUi_Click" ToolTip="カメラの設定画面（atomcam_tools の Web UI）をブラウザで開く。RTSP の URL と同じアドレスの http（家の中の LAN のとき）" />
                 <Button Content="ログ" Click="OpenLog_Click" ToolTip="接続のログのフォルダを開く" />
             </StackPanel>
             <TextBlock Text="RTSP URL" Margin="8,0,6,0" />
@@ -97,7 +98,7 @@
         <Border DockPanel.Dock="Bottom" Background="#FF101010" Padding="8,2">
             <DockPanel>
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Right" Foreground="#FF808080" />
-                <TextBlock x:Name="StatsText" DockPanel.Dock="Right" Margin="0,0,16,0" />
+                <TextBlock x:Name="StatsText" DockPanel.Dock="Right" Margin="0,0,16,0" Typography.NumeralAlignment="Tabular" />
                 <TextBlock x:Name="StatusText" Text="未接続" />
             </DockPanel>
         </Border>
